@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>騒音計測アナライザ</title>
+<meta name="claude:search" content="スマートフォンのマイクや録音ファイルから騒音を計測・解析するツール。A/C/Z特性とFast/Slow時間重み付きのオーバーオール値の時間履歴、FFTまたは1/3オクターブのウォーターフォール（スペクトログラム）、指定時刻や区間の1/3オクターブバンドレベルを表示する。騒音計アプリ、サウンドレベルメータ、周波数分析器に相当する。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef1f7,#070f26);--panel:light-dark(#fff,#0e1a3d);--ink:light-dark(#0b1f4b,#e8ecf6);--mute:light-dark(#56627f,#9aa6c4);--grid:light-dark(#e3e7f0,#1c2a55);--line:light-dark(#2747c8,#86a0ff);--eq:light-dark(#a5afc8,#4d5c88);--acc:light-dark(#e0115f,#ff4f8f);--band:light-dark(#0b1f4b,#040a1c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num{font-family:"Red Hat Display","Hiragino Sans","Noto Sans JP",system-ui,sans-serif}
+h2{font-size:20px;line-height:1.2;margin:0}
+.num{font-variant-numeric:tabular-nums}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--grid);background:var(--panel);color:var(--ink);font-weight:600;cursor:pointer}
+.btn:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+select,input[type=number]{min-height:44px;border-radius:10px;border:1px solid var(--grid);background:var(--panel);padding:0 10px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:var(--band);color:#fff;padding:18px 16px 20px}
+.wrap{max-width:1240px;margin:0 auto}
+.top{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between}
+h1{font-size:clamp(26px,5vw,40px);line-height:1.05;margin:0}
+#status{font-size:14px;color:#c9d3ee}
+.read{display:grid;grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(0,1fr));gap:12px;margin:14px 0 16px;align-items:end}
+.read div span{display:block;font-size:13px;color:#b8c3e3}
+#big{font-size:clamp(44px,11vw,76px);font-weight:800;line-height:1}
+.read .num{font-size:clamp(20px,4.5vw,30px);font-weight:700;line-height:1.1}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ctl label{display:flex;gap:6px;align-items:center;font-size:14px;color:#c9d3ee}
+header select{background:#142a63;border-color:#2a4285;color:#fff}
+#go{background:var(--acc);border-color:var(--acc);color:#fff;min-width:120px}
+#go.on{background:#fff;color:#0b1f4b;border-color:#fff}
+.file{position:relative;overflow:hidden;display:inline-flex;align-items:center;background:#142a63;border-color:#2a4285;color:#fff}
+.file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+#msg{margin:10px 0 0;font-size:14px;color:#ffd0e0;min-height:0}
+#msg:empty{display:none}
+#prog{height:4px;background:#2a4285;border-radius:2px;margin-top:10px;overflow:hidden;display:none}
+#prog i{display:block;height:100%;width:0;background:var(--acc)}
+@media(max-width:600px){.read{grid-template-columns:repeat(3,minmax(0,1fr))}.read .lead{grid-column:1/-1}}
+</style>
+<header>
+ <div class="wrap">
+  <div class="top"><h1>騒音計測アナライザ</h1><div id="status">待機中 ・ 校正オフセット +0.0 dB</div></div>
+  <div class="read">
+   <div class="lead"><span id="bigl">LAF</span><b id="big" class="num">––.–</b></div>
+   <div><span id="leql">LAeq</span><b id="h-leq" class="num">––.–</b></div>
+   <div><span id="maxl">LAFmax</span><b id="h-max" class="num">––.–</b></div>
+   <div><span>経過時間</span><b id="h-t" class="num">0:00.0</b></div>
+  </div>
+  <div class="ctl">
+   <button id="go" class="btn">計測開始</button>
+   <span class="btn file">録音ファイルを解析<input id="file" type="file" accept="audio/*,.wav,.m4a,.mp3,.aac,.flac"></span>
+   <label>周波数重み<select id="W"><option>A</option><option>C</option><option>Z</option></select></label>
+   <label>時間重み<select id="T"><option value="F">Fast</option><option value="S">Slow</option></select></label>
+  </div>
+  <div id="prog"><i></i></div>
+  <p id="msg"></p>
+ </div>
+</header>
+
+<style>
+main{max-width:1240px;margin:0 auto;padding:16px;display:grid;gap:16px}
+.card{background:var(--panel);border-radius:14px;padding:16px;display:grid;gap:12px}
+.hd{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg .btn{min-height:40px;padding:0 12px;font-size:14px}
+.seg .btn[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+canvas{display:block;width:100%;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+#cv1{height:210px}#cv2{height:250px}#cv3{height:270px}
+.hint{font-size:13px;color:var(--mute);margin:0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px}
+.stats div{border-top:2px solid var(--grid);padding-top:6px}
+.stats span{display:block;font-size:13px;color:var(--mute)}
+.stats b{font-size:22px}
+.stats .k{border-color:var(--acc)}
+.cbar{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute)}
+.cbar i{flex:1;height:10px;border-radius:5px;background:linear-gradient(90deg,#0b1433,#3b4fd8,#4fc1c6,#f7e463,#e8452c)}
+.ctl2{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}
+.ctl2 label{display:flex;gap:6px;align-items:center}
+.ctl2 input[type=number]{width:84px}
+#cap{font-weight:600}
+.vals{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:4px 12px;font-size:14px;margin-top:8px}
+.vals span{color:var(--mute)}
+details summary{cursor:pointer;font-size:14px;min-height:32px}
+.two{display:grid;gap:16px}
+@media(min-width:1000px){.two{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}}
+.notes{font-size:14px;color:var(--mute);margin:0;padding-left:1.2em}
+.notes li{margin:4px 0}
+#probe{position:absolute;visibility:hidden}
+</style>
+<main>
+ <section class="card">
+  <div class="hd"><h2>オーバーオール値の時間履歴</h2>
+   <div class="seg" id="view"><button class="btn" data-v="all" aria-pressed="true">全体</button><button class="btn" data-v="last" aria-pressed="false">直近60秒</button><button class="btn" data-v="zoom" aria-pressed="false">選択範囲を拡大</button><button class="btn" id="clr">選択解除</button></div>
+  </div>
+  <canvas id="cv1"></canvas>
+  <p class="hint">グラフ（下のウォーターフォールも）をタップでその時刻、横になぞると区間を選択。1/3オクターブ図と統計値が選択に追従します。青線：時間重み付き値、灰色：100 ms Leq。</p>
+  <div class="stats">
+   <div class="k"><span id="s-leql">LAeq</span><b id="s-leq" class="num">–</b></div>
+   <div><span id="s-maxl">LAFmax</span><b id="s-max" class="num">–</b></div>
+   <div><span id="s-minl">LAFmin</span><b id="s-min" class="num">–</b></div>
+   <div><span>L5</span><b id="s-l5" class="num">–</b></div>
+   <div><span>L10</span><b id="s-l10" class="num">–</b></div>
+   <div><span>L50</span><b id="s-l50" class="num">–</b></div>
+   <div><span>L90</span><b id="s-l90" class="num">–</b></div>
+   <div><span>L95</span><b id="s-l95" class="num">–</b></div>
+  </div>
+  <p class="hint" id="s-rng">対象区間：–</p>
+ </section>
+
+ <section class="card">
+  <div class="hd"><h2>ウォーターフォール（スペクトログラム）</h2>
+   <div class="seg" id="wfm"><button class="btn" data-v="fft" aria-pressed="true">FFT</button><button class="btn" data-v="oct" aria-pressed="false">1/3オクターブ</button></div>
+  </div>
+  <canvas id="cv2"></canvas>
+  <div class="ctl2">
+   <label>表示上限 <input id="hi" type="number" step="5" placeholder="自動"> dB</label>
+   <label>レンジ <input id="dr" type="number" step="10" value="60" min="10" max="120"> dB</label>
+   <span class="cbar" style="flex:1;min-width:180px"><span id="cblo">–</span><i></i><span id="cbhi">–</span></span>
+  </div>
+  <p class="hint" id="wfinfo">FFT：Hann窓、100 msごと。色はビン当たりレベル（dB/bin）。</p>
+ </section>
+
+ <div class="two">
+  <section class="card">
+   <div class="hd"><h2>1/3オクターブバンド</h2>
+    <div class="ctl2"><label>バンドの重み<select id="BW"><option>Z</option><option>A</option><option>C</option></select></label></div>
+   </div>
+   <p id="cap" class="num">–</p>
+   <canvas id="cv3"></canvas>
+   <p class="hint">青棒：バンドLeq、赤の目盛：区間内の100 ms Leqの最大値、右端：オーバーオール（A・C・Z）。</p>
+   <details><summary>バンドごとの数値</summary><div class="vals num" id="vals"></div></details>
+  </section>
+
+  <section class="card">
+   <h2>校正と書き出し</h2>
+   <div class="ctl2"><label>校正オフセット <input id="cal" type="number" step="0.1" value="0"> dB</label></div>
+   <div class="ctl2"><label>基準音 <input id="calref" type="number" step="0.1" value="94.0"> dB</label><button class="btn" id="calset">現在値をこの値に合わせる</button></div>
+   <p class="hint">校正器（1 kHz・94 dBなど）をマイクに当てて計測し、ボタンを押すと、選択区間（未選択なら直近2秒、停止中は全体）のLZeqが基準値になるようオフセットを決めます。未校正のときの表示はdB re フルスケールです。</p>
+   <div class="ctl2"><button class="btn" id="csv">CSVを保存</button><button class="btn" id="copy">CSVをコピー</button></div>
+   <p class="hint" id="csvinfo">100 msごとの全データ（A/C/Zの100 ms Leq・Fast・Slow・Fmax、Z特性の1/3オクターブ）を書き出します。</p>
+   <ul class="notes">
+    <li>スマホ内蔵マイクは感度も周波数特性も保証されていません。JIS C 1509・IEC 61672の騒音計ではないので、値は参考値です。とくに低域と高域は実際より低めに出やすいです。</li>
+    <li>1/3オクターブは、IEC 61260の中心周波数（基底10）に置いた3次バターワース帯域通過フィルタ（6次）を時間領域で使っています。</li>
+    <li>A・C特性は双一次変換（プリワープあり）のIIRフィルタです。48 kHzのとき、10 kHzで約+0.6 dB、16 kHzで約−3 dBずれます。</li>
+    <li>Fast・Slowは時定数0.125 s・1 sの指数平均を100 msごとに読んだ値です。</li>
+    <li>WAVファイルは元のサンプリング周波数のまま解析します。m4aやmp3はブラウザがデコードするので、リサンプリングや圧縮の影響を受けます。</li>
+    <li>ライブ計測にはマイクの許可とHTTPSのページが必要です。計測中は画面を点けたままにしてください。</li>
+   </ul>
+  </section>
+ </div>
+ <span id="probe"></span>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const NOM=['20','25','31.5','40','50','63','80','100','125','160','200','250','315','400','500','630','800','1k','1.25k','1.6k','2k','2.5k','3.15k','4k','5k','6.3k','8k','10k','12.5k','16k','20k'];
+const OCTL=['31.5','63','125','250','500','1k','2k','4k','8k','16k'];
+const HOP=0.1, R=160, MAXF=36000, JI={Z:0,A:1,C:2};
+const M={l:44,r:10,t:10,b:22};
+
+/* ---------- フィルタ設計 ---------- */
+function bilin(b0,b1,b2,a0,a1,a2,K){
+ const K2=K*K,A0=a0*K2+a1*K+a2;
+ return [(b0*K2+b1*K+b2)/A0,2*(b2-b0*K2)/A0,(b0*K2-b1*K+b2)/A0,2*(a2-a0*K2)/A0,(a0*K2-a1*K+a2)/A0];
+}
+function secResp(c,w){
+ const c1=Math.cos(w),s1=Math.sin(w),c2=Math.cos(2*w),s2=Math.sin(2*w);
+ const nr=c[0]+c[1]*c1+c[2]*c2,ni=-(c[1]*s1+c[2]*s2),dr=1+c[3]*c1+c[4]*c2,di=-(c[3]*s1+c[4]*s2);
+ return Math.sqrt((nr*nr+ni*ni)/(dr*dr+di*di));
+}
+function norm(secs,w){let g=1;for(const s of secs)g*=secResp(s,w);secs[0][0]/=g;secs[0][1]/=g;secs[0][2]/=g;return secs}
+function csqrt(r,i){const m=Math.hypot(r,i);return [Math.sqrt((m+r)/2),(i>=0?1:-1)*Math.sqrt(Math.max(0,(m-r)/2))]}
+function bandpass(f1,f2,fs){
+ const K=2*fs,W1=K*Math.tan(Math.PI*f1/fs),W2=K*Math.tan(Math.PI*f2/fs),W0q=W1*W2,BW=W2-W1;
+ const poles=[];
+ for(const [pr,pi,two] of [[-0.5,Math.sqrt(3)/2,true],[-1,0,false]]){
+  const qr=pr*BW/2,qi=pi*BW/2,[dr,di]=csqrt(qr*qr-qi*qi-W0q,2*qr*qi);
+  poles.push([qr+dr,qi+di]);if(two)poles.push([qr-dr,qi-di]);
+ }
+ const secs=poles.map(([sr,si])=>{
+  const nr=K+sr,ni=si,dr=K-sr,di=-si,d=dr*dr+di*di,zr=(nr*dr+ni*di)/d,zi=(ni*dr-nr*di)/d;
+  return [1,0,-1,-2*zr,zr*zr+zi*zi];
+ });
+ return norm(secs,2*Math.atan(Math.sqrt(W0q)/K));
+}
+function wdb(f,w){
+ if(w==='Z')return 0;
+ const f2=f*f,a=20.598997**2,b=107.65265**2,c=737.86223**2,d=12194.217**2;
+ if(w==='A')return 20*Math.log10(d*f2*f2/((f2+a)*Math.sqrt((f2+b)*(f2+c))*(f2+d)))+2.0;
+ return 20*Math.log10(d*f2/((f2+a)*(f2+d)))+0.062;
+}
+function makeFFT(N){
+ const lev=Math.log2(N),rev=new Uint32Array(N),co=new Float64Array(N/2),si=new Float64Array(N/2);
+ for(let i=1;i<N;i++)rev[i]=(rev[i>>1]>>1)|((i&1)<<(lev-1));
+ for(let i=0;i<N/2;i++){co[i]=Math.cos(2*Math.PI*i/N);si[i]=Math.sin(2*Math.PI*i/N)}
+ return (re,im)=>{
+  for(let i=0;i<N;i++){const j=rev[i];if(j>i){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+  for(let sz=2;sz<=N;sz*=2){const h=sz/2,st=N/sz;
+   for(let i=0;i<N;i+=sz)for(let j=0,k=0;j<h;j++,k+=st){const l=i+j+h,u=i+j;
+    const tr=re[l]*co[k]+im[l]*si[k],ti=im[l]*co[k]-re[l]*si[k];
+    re[l]=re[u]-tr;im[l]=im[u]-ti;re[u]+=tr;im[u]+=ti}}
+ };
+}
+function cascade(secs,st,v,m){
+ for(let s=0;s<secs.length;s++){const c=secs[s],b0=c[0],b1=c[1],b2=c[2],a1=c[3],a2=c[4];let z1=st[2*s],z2=st[2*s+1];
+  for(let k=0;k<m;k++){const x=v[k],y=b0*x+z1;z1=b1*x-a1*y+z2;z2=b2*x-a2*y;v[k]=y}
+  st[2*s]=z1;st[2*s+1]=z2}
+}
+
+/* ---------- 信号処理 ---------- */
+class Proc{
+ constructor(fs){
+  this.fs=fs;this.hop=Math.round(fs*HOP);this.cnt=0;
+  const K=2*fs,pw=w=>K*Math.tan(w/K),tp=2*Math.PI;
+  const w1=pw(tp*20.598997),w2=pw(tp*107.65265),w3=pw(tp*737.86223),w4=pw(tp*12194.217);
+  const hp=()=>bilin(1,0,0,1,2*w1,w1*w1,K),lp=()=>bilin(0,0,1,1,2*w4,w4*w4,K);
+  this.fA=norm([hp(),bilin(1,0,0,1,w2+w3,w2*w3,K),lp()],tp*1000/fs);
+  this.fC=norm([hp(),lp()],tp*1000/fs);
+  this.sA=new Float64Array(6);this.sC=new Float64Array(4);
+  this.bands=[];
+  for(let n=-17;n<=13;n++){const fm=1000*10**(n/10),f1=fm*10**(-0.05),f2=fm*10**0.05;
+   if(f2<0.45*fs)this.bands.push({fm,nom:NOM[n+17],secs:bandpass(f1,f2,fs),st:new Float64Array(6)})}
+  this.nb=this.bands.length;this.eb=new Float64Array(this.nb);
+  this.e=new Float64Array(3);this.yF=new Float64Array(3);this.yS=new Float64Array(3);this.mF=new Float64Array(3);this.mS=new Float64Array(3);
+  this.aF=1-Math.exp(-1/(fs*0.125));this.aS=1-Math.exp(-1/fs);
+  this.buf=new Float64Array(this.hop);
+  const N=fs>=32000?8192:4096;this.N=N;this.ring=new Float32Array(N);this.rp=0;
+  this.win=new Float64Array(N);let w2s=0;for(let i=0;i<N;i++){const w=0.5-0.5*Math.cos(2*Math.PI*i/N);this.win[i]=w;w2s+=w*w}
+  this.sc=2/(N*w2s);this.re=new Float64Array(N);this.im=new Float64Array(N);this.fft=makeFFT(N);
+  const df=fs/N,lo=20,hi=fs/2;this.rows=[];this.rowF=[];
+  for(let r=0;r<R;r++){const a=lo*(hi/lo)**(r/R),b=lo*(hi/lo)**((r+1)/R);let k0=Math.ceil(a/df),k1=Math.ceil(b/df)-1;
+   if(k1<k0)k0=k1=Math.round(Math.sqrt(a*b)/df);k1=Math.min(k1,N/2-1);k0=Math.min(k0,k1);this.rows.push([k0,k1]);this.rowF.push(Math.sqrt(a*b))}
+  this.fLo=lo;this.fHi=hi;this.df=df;
+ }
+ push(x){let i=0;while(i<x.length){const m=Math.min(x.length-i,this.hop-this.cnt);this.seg(x,i,m);i+=m;this.cnt+=m;if(this.cnt===this.hop){this.emit();this.cnt=0}}}
+ tw(v,m,j){let yF=this.yF[j],yS=this.yS[j],mF=this.mF[j],mS=this.mS[j],e=0;const aF=this.aF,aS=this.aS;
+  for(let k=0;k<m;k++){const q=v[k]*v[k];e+=q;yF+=aF*(q-yF);yS+=aS*(q-yS);if(yF>mF)mF=yF;if(yS>mS)mS=yS}
+  this.yF[j]=yF;this.yS[j]=yS;this.mF[j]=mF;this.mS[j]=mS;this.e[j]+=e}
+ seg(x,o,m){
+  const v=this.buf,N1=this.N-1;let p=this.rp;
+  for(let k=0;k<m;k++){this.ring[p]=x[o+k];p=(p+1)&N1}this.rp=p;
+  for(let k=0;k<m;k++)v[k]=x[o+k];this.tw(v,m,0);
+  for(let k=0;k<m;k++)v[k]=x[o+k];cascade(this.fA,this.sA,v,m);this.tw(v,m,1);
+  for(let k=0;k<m;k++)v[k]=x[o+k];cascade(this.fC,this.sC,v,m);this.tw(v,m,2);
+  for(let b=0;b<this.nb;b++){const B=this.bands[b];for(let k=0;k<m;k++)v[k]=x[o+k];cascade(B.secs,B.st,v,m);let s=0;for(let k=0;k<m;k++)s+=v[k]*v[k];this.eb[b]+=s}
+ }
+ spec(){
+  const N=this.N,re=this.re,im=this.im,p=this.rp;
+  for(let k=0;k<N;k++){re[k]=this.ring[(p+k)&(N-1)]*this.win[k];im[k]=0}
+  this.fft(re,im);const out=new Float32Array(R);
+  for(let r=0;r<R;r++){const [k0,k1]=this.rows[r];let s=0;for(let k=k0;k<=k1;k++){const q=re[k]*re[k]+im[k]*im[k];if(q>s)s=q}
+   out[r]=10*Math.log10(Math.max(s*this.sc,1e-20))}
+  return out;
+ }
+ emit(){
+  const h=this.hop,f={e:Array.from(this.e,v=>v/h),F:Array.from(this.yF),S:Array.from(this.yS),mF:Array.from(this.mF),mS:Array.from(this.mS),b:Float32Array.from(this.eb,v=>v/h),sp:this.spec()};
+  this.e.fill(0);this.eb.fill(0);this.mF.fill(0);this.mS.fill(0);
+  this.onframe(f);
+ }
+}
+
+/* ---------- 状態 ---------- */
+const S={proc:null,fr:[],fs:0,dt:0.1,live:null,sel:null,view:'all',zoom:null,wf:'fft',W:'A',T:'F',BW:'Z',cal:0,src:'',busy:false,wb:[],wr:[]};
+try{const c=parseFloat(localStorage.getItem('nz-cal'));if(isFinite(c))S.cal=c}catch(_){}
+$('cal').value=S.cal.toFixed(1);
+const L=ms=>10*Math.log10(Math.max(ms,1e-20))+S.cal;
+const f1=v=>isFinite(v)?v.toFixed(1):'–';
+const msg=t=>{$('msg').textContent=t||''};
+function setW(){if(!S.proc)return;S.wb=S.proc.bands.map(b=>wdb(b.fm,S.BW));S.wr=S.proc.rowF.map(f=>wdb(f,S.BW))}
+function reset(fs){
+ S.fs=fs;S.proc=new Proc(fs);S.dt=S.proc.hop/fs;S.fr=[];S.sel=null;S.zoom=null;
+ S.proc.onframe=f=>{S.fr.push(f);if(S.fr.length>=MAXF&&S.live)stopLive('1時間に達したので停止しました。');draw()};
+ setW();
+ $('wfinfo').textContent=`FFT：N=${S.proc.N}（Δf=${S.proc.df.toFixed(2)} Hz）、Hann窓、100 msごと、${R}行の対数周波数軸。色は各行に入るビンの最大値で、ビン当たりレベル（dB/bin、エネルギー基準）。fs=${fs} Hz、1/3オクターブ ${S.proc.bands[0].nom} Hz〜${S.proc.bands[S.proc.nb-1].nom} Hz。`;
+}
+function vis(){const n=S.fr.length;if(!n)return [0,0];if(S.view==='last')return [Math.max(0,n-600),n];if(S.view==='zoom'&&S.zoom)return [S.zoom[0],Math.min(n,S.zoom[1]+1)];return [0,n]}
+function rng(){const n=S.fr.length;if(!n)return null;if(S.sel)return S.sel;if(S.live)return [n-1,n-1];return [0,n-1]}
+const tfmt=t=>{const m=Math.floor(t/60),s=t-60*m;return m+':'+(s<10?'0':'')+s.toFixed(1)};
+
+/* ---------- 描画 ---------- */
+const probe=$('probe');
+function col(v){probe.style.color=`var(${v})`;return getComputedStyle(probe).color}
+function colors(){return {ink:col('--ink'),mute:col('--mute'),grid:col('--grid'),line:col('--line'),acc:col('--acc'),eq:col('--eq')}}
+function prep(cv){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1,w=Math.round(r.width*d),h=Math.round(r.height*d);
+ if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}const g=cv.getContext('2d');g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,r.width,r.height);
+ g.font='12px "Red Hat Text",system-ui,sans-serif';return {g,w:r.width,h:r.height,pw:r.width-M.l-M.r,ph:r.height-M.t-M.b}}
+function xTicks(g,C,a,n,pw,h){
+ const T=n*S.dt,steps=[0.2,0.5,1,2,5,10,15,30,60,120,300,600,900,1800];let st=steps.find(s=>T/s<=6)||3600;
+ g.fillStyle=C.mute;g.textAlign='center';g.textBaseline='top';
+ const t0=a*S.dt;for(let t=Math.ceil(t0/st)*st;t<=t0+T+1e-9;t+=st){const x=M.l+(t-t0)/T*pw;
+  g.fillText(st>=60?tfmt(t).replace(/\.0$/,''):(st<1?t.toFixed(1):Math.round(t))+(st>=60?'':' s'),x,h-M.b+5);
+  g.strokeStyle=C.grid;g.beginPath();g.moveTo(x,h-M.b);g.lineTo(x,h-M.b+3);g.stroke()}
+}
+function selOverlay(g,C,a,n,pw,ph,light){
+ if(!S.sel)return;const x0=M.l+(S.sel[0]-a)/n*pw,x1=M.l+(S.sel[1]-a+1)/n*pw;
+ if(x1<M.l||x0>M.l+pw)return;
+ g.save();g.beginPath();g.rect(M.l,M.t,pw,ph);g.clip();
+ if(S.sel[0]===S.sel[1]){g.strokeStyle=light?'#fff':C.acc;g.lineWidth=2;g.beginPath();const x=(x0+x1)/2;g.moveTo(x,M.t);g.lineTo(x,M.t+ph);g.stroke()}
+ else{g.fillStyle=light?'rgba(255,255,255,.18)':'rgba(224,17,95,.12)';g.fillRect(x0,M.t,x1-x0,ph);g.strokeStyle=light?'#fff':C.acc;g.lineWidth=1.5;g.strokeRect(x0,M.t,x1-x0,ph)}
+ g.restore();
+}
+function empty(g,C,w,h,t){g.fillStyle=C.mute;g.textAlign='center';g.textBaseline='middle';g.fillText(t,w/2,h/2)}
+
+function drawHist(){
+ const cv=$('cv1'),{g,w,h,pw,ph}=prep(cv),C=colors(),[a,b]=vis(),n=b-a;
+ g.strokeStyle=C.grid;g.strokeRect(M.l,M.t,pw,ph);
+ if(!n){empty(g,C,w,h,'計測を始めるか、録音ファイルを選んでください');return}
+ const j=JI[S.W],fr=S.fr,key=S.T,v=i=>L(fr[i][key][j]),q=i=>L(fr[i].e[j]);
+ let mn=Infinity,mx=-Infinity;for(let i=a;i<b;i++){const x=v(i),y=q(i);if(x<mn)mn=x;if(y<mn)mn=y;if(x>mx)mx=x;if(y>mx)mx=y}
+ let hi=Math.ceil((mx+3)/10)*10,lo=Math.floor((mn-3)/10)*10;if(hi-lo<30)lo=hi-30;
+ const Y=d=>M.t+(hi-d)/(hi-lo)*ph,stp=hi-lo>80?20:10;
+ g.textAlign='right';g.textBaseline='middle';
+ for(let d=lo;d<=hi;d+=stp){g.strokeStyle=C.grid;g.beginPath();g.moveTo(M.l,Y(d));g.lineTo(M.l+pw,Y(d));g.stroke();g.fillStyle=C.mute;g.fillText(d,M.l-6,Y(d))}
+ xTicks(g,C,a,n,pw,h);
+ const env=(fn,c,lw)=>{g.strokeStyle=c;g.lineWidth=lw;g.beginPath();
+  if(n<=pw){for(let i=a;i<b;i++){const x=M.l+(i-a+0.5)/n*pw,y=Y(fn(i));i===a?g.moveTo(x,y):g.lineTo(x,y)}}
+  else{const cols=Math.floor(pw);for(let c2=0;c2<cols;c2++){const i0=a+Math.floor(c2*n/cols),i1=Math.max(i0+1,a+Math.floor((c2+1)*n/cols));let lo2=Infinity,hi2=-Infinity;
+   for(let i=i0;i<i1;i++){const y=fn(i);if(y<lo2)lo2=y;if(y>hi2)hi2=y}const x=M.l+c2+0.5;
+   if(c2===0)g.moveTo(x,Y(hi2));else g.lineTo(x,Y(hi2));g.lineTo(x,Y(lo2))}}
+  g.stroke()};
+ g.save();g.beginPath();g.rect(M.l,M.t,pw,ph);g.clip();env(q,C.eq,1);env(v,C.line,1.6);g.restore();
+ selOverlay(g,C,a,n,pw,ph,false);
+ g.fillStyle=C.mute;g.textAlign='left';g.textBaseline='top';g.fillText('dB',4,M.t);
+ if(S.sel&&S.sel[0]===S.sel[1]){const i=S.sel[0];g.fillStyle=C.ink;g.textAlign='left';
+  g.fillText(`t=${((i+1)*S.dt).toFixed(1)} s  L${S.W}${S.T} ${f1(v(i))}  L${S.W}eq,100ms ${f1(q(i))}`,M.l+6,M.t+4)}
+}
+
+const STOPS=[[11,20,51],[59,79,216],[79,193,198],[247,228,99],[232,69,44]];
+const LUT=(()=>{const t=new Uint8Array(256*3);for(let i=0;i<256;i++){const u=i/255*(STOPS.length-1),k=Math.min(STOPS.length-2,Math.floor(u)),f=u-k;
+ for(let c=0;c<3;c++)t[3*i+c]=Math.round(STOPS[k][c]+(STOPS[k+1][c]-STOPS[k][c])*f)}return t})();
+const off=document.createElement('canvas');
+function drawWF(){
+ const cv=$('cv2'),{g,w,h,pw,ph}=prep(cv),C=colors(),[a,b]=vis(),n=b-a;
+ g.strokeStyle=C.grid;g.strokeRect(M.l,M.t,pw,ph);
+ if(!n){empty(g,C,w,h,'データなし');$('cblo').textContent=$('cbhi').textContent='–';return}
+ const P=S.proc,oct=S.wf==='oct',rows=oct?P.nb:R,fr=S.fr;
+ const val=oct?(i,r)=>L(fr[i].b[r])+S.wb[r]:(i,r)=>fr[i].sp[r]+S.cal+S.wr[r];
+ const iw=Math.max(1,Math.min(Math.round(pw),n*4)),ih=Math.max(1,Math.round(ph));
+ const colv=new Float32Array(iw*rows);let mx=-Infinity;
+ for(let x=0;x<iw;x++){const i0=a+Math.floor(x*n/iw),i1=Math.max(i0+1,a+Math.floor((x+1)*n/iw)),st=Math.max(1,Math.floor((i1-i0)/8));
+  for(let r=0;r<rows;r++){let m=-Infinity;for(let i=i0;i<i1;i+=st){const y=val(i,r);if(y>m)m=y}colv[x*rows+r]=m;if(m>mx)mx=m}}
+ const hin=parseFloat($('hi').value),dr=Math.max(10,parseFloat($('dr').value)||60);
+ const hi=isFinite(hin)?hin:Math.ceil(mx/5)*5,lo=hi-dr;
+ $('cblo').textContent=lo.toFixed(0);$('cbhi').textContent=hi.toFixed(0)+' dB';
+ off.width=iw;off.height=ih;const og=off.getContext('2d'),img=og.createImageData(iw,ih),d=img.data;
+ const rowOf=new Int32Array(ih);for(let y=0;y<ih;y++)rowOf[y]=Math.min(rows-1,Math.floor((ih-1-y+0.5)/ih*rows));
+ for(let y=0;y<ih;y++){const r=rowOf[y];for(let x=0;x<iw;x++){let u=(colv[x*rows+r]-lo)/dr;u=u<0?0:u>1?1:u;const c=3*Math.round(u*255),p=4*(y*iw+x);d[p]=LUT[c];d[p+1]=LUT[c+1];d[p+2]=LUT[c+2];d[p+3]=255}}
+ og.putImageData(img,0,0);g.imageSmoothingEnabled=!oct&&iw<pw;g.drawImage(off,M.l,M.t,pw,ph);
+ g.fillStyle=C.mute;g.textAlign='right';g.textBaseline='middle';
+ if(oct){P.bands.forEach((B,k)=>{if(OCTL.includes(B.nom))g.fillText(B.nom,M.l-6,M.t+ph*(1-(k+0.5)/P.nb))})}
+ else{for(const [f,t] of [[31.5,'31.5'],[63,'63'],[125,'125'],[250,'250'],[500,'500'],[1000,'1k'],[2000,'2k'],[4000,'4k'],[8000,'8k'],[16000,'16k']]){if(f<P.fLo||f>P.fHi)continue;
+  g.fillText(t,M.l-6,M.t+ph*(1-Math.log(f/P.fLo)/Math.log(P.fHi/P.fLo)))}}
+ g.textAlign='left';g.textBaseline='top';g.fillText('Hz',4,M.t);
+ xTicks(g,C,a,n,pw,h);selOverlay(g,C,a,n,pw,ph,true);
+}
+
+function bandData(){
+ const r=rng();if(!r)return null;const [a,b]=r,P=S.proc,nb=P.nb,cnt=b-a+1,ms=new Float64Array(nb),mx=new Float64Array(nb),e=[0,0,0];
+ for(let i=a;i<=b;i++){const f=S.fr[i];for(let k=0;k<nb;k++){ms[k]+=f.b[k];if(f.b[k]>mx[k])mx[k]=f.b[k]}for(let j=0;j<3;j++)e[j]+=f.e[j]}
+ const t0=a*S.dt,t1=(b+1)*S.dt;
+ return {lv:Array.from(ms,(v,k)=>L(v/cnt)+S.wb[k]),mx:Array.from(mx,(v,k)=>L(v)+S.wb[k]),ov:[['A',L(e[1]/cnt)],['C',L(e[2]/cnt)],['Z',L(e[0]/cnt)]],cnt,
+  cap:cnt===1?`t = ${t0.toFixed(1)}–${t1.toFixed(1)} s の100 ms Leq`:`${t0.toFixed(1)}–${t1.toFixed(1)} s のLeq（${(t1-t0).toFixed(1)} s）`};
+}
+function drawBands(){
+ const cv=$('cv3'),{g,w,h,pw,ph}=prep(cv),C=colors(),D=bandData();
+ g.strokeStyle=C.grid;g.strokeRect(M.l,M.t,pw,ph);
+ if(!D){empty(g,C,w,h,'データなし');$('cap').textContent='–';$('vals').innerHTML='';return}
+ $('cap').textContent=`${D.cap}（バンド：${S.BW}特性）`+(S.sel?'':S.live?' ・ 最新':' ・ 全体');
+ const P=S.proc,nb=P.nb,all=[...D.lv,...(D.cnt>1?D.mx:[]),...D.ov.map(o=>o[1])];
+ let mx=Math.max(...all),mn=Math.min(...D.lv);let hi=Math.ceil((mx+3)/10)*10,lo=Math.floor((mn-5)/10)*10;if(hi-lo<40)lo=hi-40;
+ const Y=d=>M.t+(hi-Math.max(lo,Math.min(hi,d)))/(hi-lo)*ph,slots=nb+4,sw=pw/slots,bw=Math.max(2,sw*0.72);
+ g.textAlign='right';g.textBaseline='middle';const stp=hi-lo>80?20:10;
+ for(let d=lo;d<=hi;d+=stp){g.strokeStyle=C.grid;g.beginPath();g.moveTo(M.l,Y(d));g.lineTo(M.l+pw,Y(d));g.stroke();g.fillStyle=C.mute;g.fillText(d,M.l-6,Y(d))}
+ g.textAlign='center';g.textBaseline='top';
+ for(let k=0;k<nb;k++){const x=M.l+(k+0.5)*sw;g.fillStyle=C.line;g.fillRect(x-bw/2,Y(D.lv[k]),bw,M.t+ph-Y(D.lv[k]));
+  if(D.cnt>1){g.fillStyle=C.acc;g.fillRect(x-bw/2,Y(D.mx[k])-1,bw,2.5)}
+  if(OCTL.includes(P.bands[k].nom)){g.fillStyle=C.mute;g.fillText(P.bands[k].nom,x,h-M.b+5)}}
+ D.ov.forEach(([nm,v],i)=>{const x=M.l+(nb+1+i+0.5)*sw;g.fillStyle=nm===S.W?C.acc:C.eq;g.fillRect(x-bw/2,Y(v),bw,M.t+ph-Y(v));g.fillStyle=C.mute;g.fillText(nm,x,h-M.b+5)});
+ g.textAlign='left';g.fillStyle=C.mute;g.fillText('dB',4,M.t);
+ $('vals').innerHTML=P.bands.map((B,k)=>`<div><span>${B.nom} Hz</span> ${f1(D.lv[k])}</div>`).join('')+D.ov.map(([nm,v])=>`<div><span>L${nm}eq</span> ${f1(v)}</div>`).join('');
+}
+
+function stats(){
+ const n=S.fr.length,j=JI[S.W],key=S.T,W=S.W,T=S.T;
+ $('bigl').textContent=S.live?`L${W}${T}`:`L${W}eq`;$('leql').textContent=`L${W}eq`;$('maxl').textContent=`L${W}${T}max`;
+ $('s-leql').textContent=`L${W}eq`;$('s-maxl').textContent=`L${W}${T}max`;$('s-minl').textContent=`L${W}${T}min`;
+ $('status').textContent=(S.live?'計測中':S.src?`解析：${S.src}`:'待機中')+` ・ 校正オフセット ${S.cal>=0?'+':''}${S.cal.toFixed(1)} dB`+(S.cal===0?'（未校正）':'');
+ const ids=['s-leq','s-max','s-min','s-l5','s-l10','s-l50','s-l90','s-l95'];
+ if(!n){ids.forEach(i=>$(i).textContent='–');return}
+ let e=0,mx=0;for(const f of S.fr){e+=f.e[j];const m=key==='F'?f.mF[j]:f.mS[j];if(m>mx)mx=m}
+ $('h-leq').textContent=f1(L(e/n));$('h-max').textContent=f1(L(mx));$('h-t').textContent=tfmt(n*S.dt);
+ $('big').textContent=S.live?f1(L(S.fr[n-1][key][j])):f1(L(e/n));
+ const r=S.sel||[0,n-1],[a,b]=r,vs=[];let es=0,ms=0;
+ for(let i=a;i<=b;i++){const f=S.fr[i];es+=f.e[j];const m=key==='F'?f.mF[j]:f.mS[j];if(m>ms)ms=m;vs.push(L(f[key][j]))}
+ vs.sort((x,y)=>x-y);const pc=p=>vs[Math.min(vs.length-1,Math.max(0,Math.round((1-p/100)*(vs.length-1))))];
+ $('s-leq').textContent=f1(L(es/(b-a+1)));$('s-max').textContent=f1(L(ms));$('s-min').textContent=f1(vs[0]);
+ [5,10,50,90,95].forEach(p=>$('s-l'+p).textContent=f1(pc(p)));
+ $('s-rng').textContent=`対象区間：${(a*S.dt).toFixed(1)}–${((b+1)*S.dt).toFixed(1)} s（${S.sel?'選択':'全体'}、${b-a+1}フレーム）。Ln はL${W}${T}を100 msごとに読んだ値の時間率騒音レベル。`;
+}
+let pend=false;
+function draw(){if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;drawHist();drawWF();drawBands();stats()})}
+
+/* ---------- 操作 ---------- */
+function idxAt(cv,x){const [a,b]=vis(),pw=cv.clientWidth-M.l-M.r;let f=(x-M.l)/pw;f=Math.max(0,Math.min(0.99999,f));return a+Math.floor(f*(b-a))}
+for(const cv of [$('cv1'),$('cv2')]){let st=null;
+ cv.addEventListener('pointerdown',e=>{if(!S.fr.length)return;try{cv.setPointerCapture(e.pointerId)}catch(_){}const r=cv.getBoundingClientRect();st=idxAt(cv,e.clientX-r.left);S.sel=[st,st];draw()});
+ cv.addEventListener('pointermove',e=>{if(st===null)return;const r=cv.getBoundingClientRect(),i=idxAt(cv,e.clientX-r.left);S.sel=[Math.min(st,i),Math.max(st,i)];draw()});
+ for(const ev of ['pointerup','pointercancel'])cv.addEventListener(ev,()=>{st=null});
+}
+function setSeg(id,v){for(const b of $(id).querySelectorAll('[data-v]'))b.setAttribute('aria-pressed',b.dataset.v===v)}
+$('view').addEventListener('click',e=>{const v=e.target.dataset?.v;if(!v)return;
+ if(v==='zoom'){if(!S.sel||S.sel[0]===S.sel[1]){msg('拡大するには、グラフを横になぞって区間を選んでください。');return}S.zoom=S.sel.slice();msg('')}
+ S.view=v;setSeg('view',v);draw()});
+$('clr').onclick=()=>{S.sel=null;if(S.view==='zoom'){S.view=S.live?'last':'all';setSeg('view',S.view)}draw()};
+$('wfm').addEventListener('click',e=>{const v=e.target.dataset?.v;if(!v)return;S.wf=v;setSeg('wfm',v);draw()});
+$('W').onchange=e=>{S.W=e.target.value;draw()};
+$('T').onchange=e=>{S.T=e.target.value;draw()};
+$('BW').onchange=e=>{S.BW=e.target.value;setW();draw()};
+$('hi').oninput=draw;$('dr').oninput=draw;
+const saveCal=()=>{try{localStorage.setItem('nz-cal',String(S.cal))}catch(_){}};
+$('cal').onchange=e=>{const v=parseFloat(e.target.value);S.cal=isFinite(v)?v:0;saveCal();draw()};
+$('calset').onclick=()=>{const n=S.fr.length;if(!n){msg('校正の前に、基準音を計測してください。');return}
+ const ref=parseFloat($('calref').value);if(!isFinite(ref))return;
+ const [a,b]=S.sel||(S.live?[Math.max(0,n-20),n-1]:[0,n-1]);let e=0;for(let i=a;i<=b;i++)e+=S.fr[i].e[0];
+ S.cal=ref-10*Math.log10(Math.max(e/(b-a+1),1e-20));$('cal').value=S.cal.toFixed(1);saveCal();
+ msg(`校正オフセットを ${S.cal.toFixed(1)} dB にしました（${((b-a+1)*S.dt).toFixed(1)} s のLZeqが ${ref.toFixed(1)} dB）。`);draw()};
+
+/* ---------- ライブ計測 ---------- */
+const WK=`class Tap extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(2048);this.n=0}
+process(inp){const c=inp[0]&&inp[0][0];if(c){let i=0;while(i<c.length){const m=Math.min(c.length-i,2048-this.n);this.b.set(c.subarray(i,i+m),this.n);this.n+=m;i+=m;
+if(this.n===2048){this.port.postMessage(this.b,[this.b.buffer]);this.b=new Float32Array(2048);this.n=0}}}return true}}registerProcessor('tap',Tap)`;
+let wl=null;
+async function startLive(){
+ if(S.busy)return;
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg('このページではマイクが使えません。HTTPSで公開したページで開くか、「録音ファイルを解析」を使ってください。');return}
+ let stream;
+ try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}})}
+ catch(err){msg(`マイクを使えませんでした（${err.name}）。マイクの許可を確認してください。この表示枠の中ではマイクが使えないことがあります。その場合は、HTMLファイルをHTTPSで公開した場所で開くか、「録音ファイルを解析」を使ってください。`);return}
+ const AC=window.AudioContext||window.webkitAudioContext,ctx=new AC();try{await ctx.resume()}catch(_){}
+ reset(ctx.sampleRate);S.src='';
+ const src=ctx.createMediaStreamSource(stream),sink=ctx.createGain();sink.gain.value=0;sink.connect(ctx.destination);
+ let node;
+ try{const url=URL.createObjectURL(new Blob([WK],{type:'application/javascript'}));await ctx.audioWorklet.addModule(url);node=new AudioWorkletNode(ctx,'tap');node.port.onmessage=e=>S.proc&&S.live&&S.proc.push(e.data)}
+ catch(_){node=ctx.createScriptProcessor(4096,1,1);node.onaudioprocess=e=>S.live&&S.proc.push(new Float32Array(e.inputBuffer.getChannelData(0)))}
+ src.connect(node);node.connect(sink);
+ S.live={ctx,stream,node,src};S.view='last';setSeg('view','last');
+ const tr=stream.getAudioTracks()[0],st=tr.getSettings?tr.getSettings():{};
+ const on=['echoCancellation','noiseSuppression','autoGainControl'].filter(k=>st[k]===true);
+ msg(on.length?`注意：端末側で ${on.join('・')} が有効のままです。値が不正確になることがあります。`:'');
+ try{wl=await navigator.wakeLock?.request('screen')}catch(_){}
+ $('go').textContent='停止';$('go').classList.add('on');draw();
+}
+function stopLive(t){
+ const L2=S.live;if(!L2)return;S.live=null;
+ try{L2.src.disconnect();L2.node.disconnect()}catch(_){}L2.stream.getTracks().forEach(t2=>t2.stop());try{L2.ctx.close()}catch(_){}
+ try{wl&&wl.release()}catch(_){}wl=null;
+ $('go').textContent='計測開始';$('go').classList.remove('on');S.view='all';setSeg('view','all');if(t)msg(t);draw();
+}
+$('go').onclick=()=>S.live?stopLive():startLive();
+document.addEventListener('visibilitychange',async()=>{if(S.live&&document.visibilityState==='visible'){try{wl=await navigator.wakeLock?.request('screen')}catch(_){}}});
+
+/* ---------- ファイル解析 ---------- */
+function parseWav(ab){
+ const v=new DataView(ab);if(v.byteLength<44||v.getUint32(0)!==0x52494646||v.getUint32(8)!==0x57415645)throw 0;
+ let p=12,fmt=null,data=null;
+ while(p+8<=v.byteLength){const id=v.getUint32(p),sz=v.getUint32(p+4,true);
+  if(id===0x666d7420)fmt={tag:v.getUint16(p+8,true),ch:v.getUint16(p+10,true),fs:v.getUint32(p+12,true),bits:v.getUint16(p+22,true),sub:sz>=40?v.getUint16(p+32,true):0};
+  else if(id===0x64617461){data={o:p+8,n:Math.min(sz,v.byteLength-p-8)};break}
+  p+=8+sz+(sz&1)}
+ if(!fmt||!data)throw 0;
+ const tag=fmt.tag===0xFFFE?fmt.sub:fmt.tag,B=fmt.bits/8,fb=fmt.ch*B,n=Math.floor(data.n/fb),x=new Float32Array(n);
+ for(let i=0;i<n;i++){const o=data.o+i*fb;
+  if(tag===3)x[i]=B===4?v.getFloat32(o,true):v.getFloat64(o,true);
+  else if(tag===1){if(B===2)x[i]=v.getInt16(o,true)/32768;else if(B===3)x[i]=(v.getUint8(o)|(v.getUint8(o+1)<<8)|(v.getInt8(o+2)<<16))/8388608;else if(B===4)x[i]=v.getInt32(o,true)/2147483648;else if(B===1)x[i]=(v.getUint8(o)-128)/128;else throw 0}
+  else throw 0}
+ return {x,fs:fmt.fs,ch:fmt.ch,bits:fmt.bits};
+}
+$('file').onchange=async e=>{
+ const file=e.target.files[0];e.target.value='';if(!file||S.busy)return;
+ stopLive();S.busy=true;msg('読み込み中…');
+ const pg=$('prog'),bar=pg.firstElementChild;pg.style.display='block';bar.style.width='0';
+ try{
+  const ab=await file.arrayBuffer();let x=null,fs=0,info='';
+  try{const r=parseWav(ab);x=r.x;fs=r.fs;info=`WAV ${r.bits} bit・${r.ch} ch（1 ch目を解析）`}catch(_){}
+  if(!x){const AC=window.AudioContext||window.webkitAudioContext,ctx=new AC();
+   try{const buf=await new Promise((ok,ng)=>{const p=ctx.decodeAudioData(ab.slice(0),ok,ng);if(p&&p.then)p.then(ok,ng)});x=buf.getChannelData(0);fs=buf.sampleRate;info=`ブラウザでデコード（${fs} Hzにリサンプル）`}
+   catch(_){throw new Error('この形式は読み込めませんでした。WAVで録音したファイルを試してください。')}
+   finally{try{ctx.close()}catch(_){}}}
+  const lim=Math.round(MAXF*HOP*fs);if(x.length>lim){x=x.subarray(0,lim);info+='、先頭1時間のみ'}
+  reset(fs);S.src=file.name;S.view='all';setSeg('view','all');
+  const ch=Math.round(fs*0.5);let t=performance.now();
+  for(let i=0;i<x.length;i+=ch){S.proc.push(x.subarray(i,Math.min(i+ch,x.length)));
+   if(performance.now()-t>50){bar.style.width=(100*i/x.length).toFixed(1)+'%';msg(`解析中… ${Math.round(100*i/x.length)}%`);await new Promise(r=>setTimeout(r));t=performance.now()}}
+  msg(`${file.name}：${info}、${(x.length/fs).toFixed(1)} s`);
+ }catch(err){msg(err.message||'読み込みに失敗しました。')}
+ finally{S.busy=false;pg.style.display='none';draw()}
+};
+
+/* ---------- CSV ---------- */
+function csv(){
+ if(!S.fr.length)return null;const P=S.proc,o=[1,2,0],nm=['A','C','Z'];
+ const hd=['time_s',...nm.map(w=>`L${w}eq_100ms`),...nm.map(w=>`L${w}F`),...nm.map(w=>`L${w}S`),...nm.map(w=>`L${w}Fmax_100ms`),...P.bands.map(B=>`LZeq_${B.nom}Hz`)];
+ const lines=[`# fs=${S.fs} Hz, calibration_offset=${S.cal.toFixed(2)} dB, source=${(S.src||'live').replace(/[\r\n,]/g,' ')}`,hd.join(',')];
+ S.fr.forEach((f,i)=>{lines.push([((i+1)*S.dt).toFixed(1),...o.map(j=>L(f.e[j]).toFixed(1)),...o.map(j=>L(f.F[j]).toFixed(1)),...o.map(j=>L(f.S[j]).toFixed(1)),...o.map(j=>L(f.mF[j]).toFixed(1)),...Array.from(f.b,v=>L(v).toFixed(1))].join(','))});
+ return lines.join('\n');
+}
+const DL=window.claude&&window.claude.use?window.claude.use('downloads').catch(()=>null):Promise.resolve(null);
+const fname=()=>{const d=new Date(),p=v=>String(v).padStart(2,'0');return `noise_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.csv`};
+$('csv').onclick=async()=>{const t=csv();if(!t){msg('書き出すデータがありません。');return}
+ const name=fname(),dl=window.claude?await DL:null;
+ if(dl){try{await dl.save({filename:name,data:t});msg(`${name} を保存しました。`)}catch(_){msg('保存できませんでした。「CSVをコピー」を使ってください。')}return}
+ try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+ catch(_){msg('保存できませんでした。「CSVをコピー」を使ってください。')}};
+$('copy').onclick=async()=>{const t=csv();if(!t){msg('書き出すデータがありません。');return}
+ try{await navigator.clipboard.writeText(t);msg(`CSV（${S.fr.length}行）をコピーしました。`)}catch(_){msg('コピーできませんでした。')}};
+
+const ro=new ResizeObserver(draw);for(const id of ['cv1','cv2','cv3'])ro.observe($(id));
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',draw);
+const mo=new MutationObserver(draw);mo.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+draw();
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
