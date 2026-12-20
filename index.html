@@ -87,7 +87,7 @@ main{max-width:1240px;margin:0 auto;padding:16px;display:grid;gap:16px}
 .seg .btn{min-height:40px;padding:0 12px;font-size:14px}
 .seg .btn[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
 canvas{display:block;width:100%;touch-action:pan-y;user-select:none;-webkit-user-select:none}
-#cv1{height:210px}#cv2{height:250px}#cv3{height:270px}
+#cv1{height:210px}#cv2{height:250px}#cv3{height:270px}#cv4{height:270px}
 .hint{font-size:13px;color:var(--mute);margin:0}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px}
 .stats div{border-top:2px solid var(--grid);padding-top:6px}
@@ -150,6 +150,23 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
   <p class="hint" id="wfinfo">FFT：Hann窓、100 msごと。色はビン当たりレベル（dB/bin）。</p>
  </section>
 
+ <section class="card">
+  <div class="hd"><h2>FFTスペクトル（選択した時刻・区間）</h2>
+   <div class="seg" id="fxs"><button class="btn" data-v="log" aria-pressed="true">対数軸</button><button class="btn" data-v="lin" aria-pressed="false">リニア軸</button></div>
+  </div>
+  <p id="fcap" class="num" style="font-weight:600;margin:0">–</p>
+  <canvas id="cv4"></canvas>
+  <p class="ovleg" id="leg4"></p>
+  <div class="ctl2">
+   <label>分解能 <select id="fN"></select></label>
+   <label>表示上限 <select id="fmax"><option value="all">全域</option><option value="10000">10 kHz</option><option value="5000">5 kHz</option><option value="2000">2 kHz</option><option value="1000">1 kHz</option><option value="500">500 Hz</option><option value="200">200 Hz</option></select></label>
+   <button class="btn" id="fcsv">スペクトルCSVを保存</button>
+  </div>
+  <p class="hint num" id="fcur"></p>
+  <p class="hint num" id="fpk"></p>
+  <p class="hint">時間履歴かウォーターフォールで選んだ時刻・区間のスペクトルです（区間は50%重ねの平均、未選択なら計測中は直近、停止後は全体）。グラフをタップするとその周波数の値を読めます。Hann窓で、純音の実効値がそのまま読める尺度です（広帯域の雑音は帯域幅1.5ビン分のレベル）。重みは下の「バンドの重み」に連動します。音声の保持は先頭30分までです。</p>
+ </section>
+
  <div class="two">
   <section class="card">
    <div class="hd"><h2>1/3オクターブバンド</h2>
@@ -170,8 +187,8 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
    <p class="hint">校正器（1 kHz・94 dBなど）をマイクに当てて計測し、ボタンを押すと、選択区間（未選択なら直近2秒、停止中は全体）のLZeqが基準値になるようオフセットを決めます。未校正のときの表示はdB re フルスケールです。</p>
    <div class="ctl2"><button class="btn" id="csv">CSVを保存</button><button class="btn" id="copy">CSVをコピー</button><button class="btn" id="share" hidden>CSVを共有</button></div>
    <p class="hint" id="csvinfo">100 msごとの全データ（A/C/Zの100 ms Leq・Fast・Slow・Fmax、Z特性の1/3オクターブ）を書き出します。</p>
-   <div class="ctl2"><label><input type="checkbox" id="recon"> 音声も録音する</label><button class="btn" id="wav">WAVを保存</button></div>
-   <p class="hint">チェックを入れて計測すると、マイクの生波形を16 bit WAVで保存できます（最長30分）。保存したWAVは「録音ファイルを解析」で再解析できます。</p>
+   <div class="ctl2"><button class="btn" id="wav">音声をWAVで保存</button></div>
+   <p class="hint">計測した音声（先頭30分まで）を16 bit WAVで保存します。保存したWAVは「録音ファイルを解析」で再解析できます。</p>
    <ul class="notes">
     <li>スマホ内蔵マイクは感度も周波数特性も保証されていません。JIS C 1509・IEC 61672の騒音計ではないので、値は参考値です。とくに低域と高域は実際より低めに出やすいです。</li>
     <li>1/3オクターブは、IEC 61260の中心周波数（基底10）に置いた3次バターワース帯域通過フィルタ（6次）を時間領域で使っています。</li>
@@ -185,8 +202,9 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
  <section class="card">
   <h2>保存と比較</h2>
   <div class="ctl2"><input id="svname" type="text" maxlength="60" placeholder="計測名（例：工場北側 昼）"><button class="btn" id="svbtn">この計測を保存</button></div>
+  <div class="ctl2"><label><input type="checkbox" id="svpcm" checked> 音声も保存する（後からFFTスペクトルを比べられる。1分あたり約6 MB）</label></div>
   <div id="svlist"></div>
-  <p class="hint">保存先はこの端末のブラウザ内データベース（IndexedDB）です。「開く」で過去の計測を表示し直し、「重ねる」で今の表示に最大3件まで重ねます（時間履歴と1/3オクターブ図）。音声そのものは保存しません。ブラウザのサイトデータを消すと保存も消えるので、残したい計測はCSVでも保存してください。</p>
+  <p class="hint">保存先はこの端末のブラウザ内データベース（IndexedDB）です。「開く」で過去の計測を表示し直し、「重ねる」で今の表示に最大3件まで重ねます（時間履歴、1/3オクターブ図、FFTスペクトル）。FFTスペクトルを重ねられるのは、音声も保存した計測だけです。ブラウザのサイトデータを消すと保存も消えるので、残したい計測はCSVでも保存してください。</p>
  </section>
  <span id="probe"></span>
 </main>
@@ -301,7 +319,7 @@ class Proc{
 }
 
 /* ---------- 状態 ---------- */
-const S={proc:null,fr:[],fs:0,dt:0.1,live:null,sel:null,view:'all',zoom:null,wf:'fft',W:'A',T:'F',BW:'Z',cal:0,devCal:0,src:'',busy:false,wb:[],wr:[],ov:[],wav:[],wavN:0,wavFs:0,recOn:false};
+const S={proc:null,fr:[],fs:0,dt:0.1,live:null,sel:null,view:'all',zoom:null,wf:'fft',W:'A',T:'F',BW:'Z',cal:0,devCal:0,src:'',busy:false,wb:[],wr:[],ov:[],pcm:null,gen:0,fx:'log',fcur:null};
 S.cal=S.devCal=112;
 try{const c=parseFloat(localStorage.getItem('nz-cal'));if(isFinite(c)&&localStorage.getItem('nz-cal-set')==='1')S.cal=S.devCal=c}catch(_){}
 $('cal').value=S.cal.toFixed(1);
@@ -312,9 +330,14 @@ const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const dfmt=ms=>{const d=new Date(ms),p=v=>String(v).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`};
 const useDev=()=>{S.cal=S.devCal;$('cal').value=S.cal.toFixed(1)};
 const ovv=(o,i)=>10*Math.log10(Math.max(o.fr[i][S.T][JI[S.W]],1e-20))+o.cal;
+function pcmPush(x){const P=S.pcm;if(!P||P.full)return;const cap=P.fs*1800,m=Math.min(x.length,cap-P.n);
+ if(m<x.length){P.full=true;if(S.live)msg('音声の保持は30分までです。これ以降の区間はFFTスペクトルとWAVの対象外になります（計測は続きます）。')}
+ if(P.n+m>P.buf.length){const nb=new Int16Array(Math.min(cap,Math.max(P.buf.length*2,P.n+m)));nb.set(P.buf.subarray(0,P.n));P.buf=nb}
+ for(let i=0;i<m;i++){const v=x[i]*32767;P.buf[P.n+i]=v>32767?32767:v<-32768?-32768:Math.round(v)}P.n+=m}
+function fillN(fs){const el=$('fN'),cur=el.value||'8192';el.innerHTML=[4096,8192,16384,32768,65536].map(N=>`<option value="${N}">${(fs/N).toFixed(2)} Hz（窓 ${(N/fs*1000).toFixed(0)} ms）</option>`).join('');el.value=cur}
 function setW(){if(!S.proc)return;S.wb=S.proc.bands.map(b=>wdb(b.fm,S.BW));S.wr=S.proc.rowF.map(f=>wdb(f,S.BW))}
 function reset(fs){
- S.fs=fs;S.proc=new Proc(fs);S.dt=S.proc.hop/fs;S.fr=[];S.sel=null;S.zoom=null;
+ S.fs=fs;S.proc=new Proc(fs);S.dt=S.proc.hop/fs;S.fr=[];S.sel=null;S.zoom=null;S.pcm={buf:new Int16Array(fs*60),n:0,fs,full:false};S.gen++;fillN(fs);
  S.proc.onframe=f=>{S.fr.push(f);if(S.fr.length>=MAXF&&S.live)stopLive('1時間に達したので停止しました。');draw()};
  setW();
  $('wfinfo').textContent=`FFT：N=${S.proc.N}（Δf=${S.proc.df.toFixed(2)} Hz）、Hann窓、100 msごと、${R}行の対数周波数軸。色は各行に入るビンの最大値で、ビン当たりレベル（dB/bin、エネルギー基準）。fs=${fs} Hz、1/3オクターブ ${S.proc.bands[0].nom} Hz〜${S.proc.bands[S.proc.nb-1].nom} Hz。`;
@@ -438,6 +461,74 @@ function drawBands(){
  $('vals').innerHTML=P.bands.map((B,k)=>`<div><span>${B.nom} Hz</span> ${f1(D.lv[k])}</div>`).join('')+D.ov.map(([nm,v])=>`<div><span>L${nm}eq</span> ${f1(v)}</div>`).join('');
 }
 
+const FFTS={};
+const fftOf=N=>FFTS[N]||(FFTS[N]=(()=>{const win=new Float64Array(N);let ws=0;for(let i=0;i<N;i++){win[i]=0.5-0.5*Math.cos(2*Math.PI*i/N);ws+=win[i]}
+ return {f:makeFFT(N),win,sc:2/(ws*ws),re:new Float64Array(N),im:new Float64Array(N)}})());
+function specFor(pcm,n,fs,hop,a,b,N){
+ let s0=a*hop,s1=Math.min((b+1)*hop,n);if(!pcm||s0>=n)return null;
+ const F=fftOf(N),{re,im,win}=F,p=new Float64Array(N/2),Ln=s1-s0,H=N/2;let starts=[];
+ if(Ln<=N)starts=[Math.max(0,Math.min(Math.round((s0+s1)/2)-H,n-N))];
+ else{const K=Math.floor((Ln-N)/H)+1,st=Math.max(1,Math.ceil(K/Math.max(1,Math.min(300,Math.floor(4194304/N)))));for(let k=0;k<K;k+=st)starts.push(s0+k*H)}
+ for(const st of starts){for(let i=0;i<N;i++){const j=st+i;re[i]=j<n?pcm[j]/32767*win[i]:0;im[i]=0}F.f(re,im);for(let k=0;k<H;k++)p[k]+=re[k]*re[k]+im[k]*im[k]}
+ const g=F.sc/starts.length,df=fs/N,db=new Float32Array(H);
+ for(let k=1;k<H;k++)db[k]=10*Math.log10(Math.max(p[k]*g,1e-20))+wdb(k*df,S.BW);db[0]=-300;
+ return {db,df,K:starts.length,N,fs,t0:starts[0]/fs,t1:(starts[starts.length-1]+N)/fs};
+}
+const SPC={key:'',t:0,cur:null,ov:[],ax:null};
+function peaks(D,cal,flo,fhi){const k0=Math.max(5,Math.ceil(flo/D.df)),k1=Math.min(D.db.length-6,Math.floor(fhi/D.df)),out=[];
+ for(let k=k0;k<=k1;k++){const v=D.db[k];let ok=true;for(let q=1;q<=4&&ok;q++)if(D.db[k-q]>=v||D.db[k+q]>v)ok=false;
+  if(ok){const a=D.db[k-1],c=D.db[k+1],d=0.5*(a-c)/(a-2*v+c);out.push([(k+d)*D.df,v-0.25*(a-c)*d+cal])}}
+ if(k1<=k0)return [];const med=Array.from(D.db.subarray(k0,k1+1)).sort((x,y)=>x-y)[(k1-k0)>>1]+cal;
+ return out.filter(q=>q[1]>=med+10).sort((x,y)=>y[1]-x[1]).slice(0,5)}
+function drawSpec(){
+ const cv=$('cv4'),{g,w,h,pw,ph}=prep(cv),C=colors(),r=rng(),N=+$('fN').value;
+ g.strokeStyle=C.grid;g.strokeRect(M.l,M.t,pw,ph);
+ const none=t=>{empty(g,C,w,h,t);$('fcap').textContent='–';$('fpk').textContent=$('fcur').textContent='';SPC.cur=null;SPC.key='';SPC.ax=null};
+ if(!r)return none('データなし');
+ if(!S.pcm||!S.pcm.n)return none('この計測には音声が保存されていないため、表示できません');
+ const key=[S.gen,r[0],r[1],N,S.BW,S.ov.map(o=>o.id).join()].join('|'),now=performance.now();
+ if(key!==SPC.key&&(!S.live||!SPC.cur||now-SPC.t>400)){SPC.key=key;SPC.t=now;
+  SPC.cur=specFor(S.pcm.buf,S.pcm.n,S.fs,S.proc.hop,r[0],r[1],N);
+  SPC.ov=S.ov.map(o=>{if(!o.pcm)return null;const n=o.fr.length;let a=0,b=n-1;if(S.sel){a=S.sel[0];b=Math.min(S.sel[1],n-1);if(a>b)return null}
+   return specFor(o.pcm,o.pcm.length,o.fs,Math.round(o.fs*HOP),a,b,N)})}
+ const D=SPC.cur;if(!D)return none('この範囲の音声は保持されていません（保持は先頭30分）');
+ const fm=$('fmax').value,fhi=Math.min(D.fs/2,fm==='all'?1e9:+fm),lin=S.fx==='lin',flo=lin?0:Math.min(20,fhi/10);
+ const X=f=>M.l+(lin?(f-flo)/(fhi-flo):Math.log(Math.max(f,flo)/flo)/Math.log(fhi/flo))*pw;
+ SPC.ax={lin,flo,fhi,pw};
+ const tr=[[D,S.cal,C.line,1.6],...SPC.ov.map((d,q)=>d&&[d,S.ov[q].cal,S.ov[q].color,1.3]).filter(Boolean)];
+ let mx=-Infinity;for(const [d,cal] of tr){const k0=Math.max(1,Math.ceil(flo/d.df)),k1=Math.min(d.db.length-1,Math.floor(fhi/d.df));for(let k=k0;k<=k1;k++)if(d.db[k]+cal>mx)mx=d.db[k]+cal}
+ const top=Math.ceil((mx+3)/10)*10,bot=top-80,Y=d=>M.t+(top-Math.max(bot,Math.min(top,d)))/80*ph;
+ g.textAlign='right';g.textBaseline='middle';
+ for(let d=bot;d<=top;d+=20){g.strokeStyle=C.grid;g.beginPath();g.moveTo(M.l,Y(d));g.lineTo(M.l+pw,Y(d));g.stroke();g.fillStyle=C.mute;g.fillText(d,M.l-6,Y(d))}
+ g.textAlign='center';g.textBaseline='top';
+ const lab=f=>f>=1000?(f/1000)+'k':String(f);let ticks;
+ if(lin){const st=[10,20,50,100,200,500,1000,2000,5000].find(v=>fhi/v<=6)||5000;ticks=[];for(let f=st;f<=fhi;f+=st)ticks.push(f)}
+ else ticks=[2,5,10,20,50,100,200,500,1000,2000,5000,10000,20000].filter(f=>f>=flo&&f<=fhi);
+ for(const f of ticks){const x=X(f);g.strokeStyle=C.grid;g.beginPath();g.moveTo(x,M.t);g.lineTo(x,M.t+ph);g.stroke();g.fillStyle=C.mute;g.fillText(lab(f),x,h-M.b+5)}
+ g.save();g.beginPath();g.rect(M.l,M.t,pw,ph);g.clip();
+ for(const [d,cal,c,lw] of [...tr.slice(1),tr[0]]){g.strokeStyle=c;g.lineWidth=lw;g.beginPath();let px=-1,m=-Infinity,first=true;
+  const k0=Math.max(1,Math.ceil(flo/d.df)),k1=Math.min(d.db.length-1,Math.floor(fhi/d.df));
+  for(let k=k0;k<=k1;k++){const x=Math.round(X(k*d.df)*2)/2,v=d.db[k]+cal;if(x!==px){if(px>=0){first?g.moveTo(px,Y(m)):g.lineTo(px,Y(m));first=false}px=x;m=v}else if(v>m)m=v}
+  if(px>=0)first?g.moveTo(px,Y(m)):g.lineTo(px,Y(m));g.stroke()}
+ const pk=peaks(D,S.cal,Math.max(flo,10),fhi);g.fillStyle=C.acc;for(const [f,v] of pk){g.beginPath();g.arc(X(f),Y(v),3,0,7);g.fill()}
+ if(S.fcur!==null&&S.fcur>=flo&&S.fcur<=fhi){const x=X(S.fcur);g.strokeStyle=C.acc;g.lineWidth=1;g.beginPath();g.moveTo(x,M.t);g.lineTo(x,M.t+ph);g.stroke()}
+ g.restore();
+ g.fillStyle=C.mute;g.textAlign='left';g.textBaseline='top';g.fillText('dB',4,M.t);
+ $('fcap').textContent=(D.K===1?`t = ${D.t0.toFixed(2)}–${D.t1.toFixed(2)} s（1窓）`:`${D.t0.toFixed(1)}–${D.t1.toFixed(1)} s の平均（${D.K}窓）`)+`、Δf = ${D.df.toFixed(2)} Hz、${S.BW}特性`+(S.sel?'':S.live?' ・ 直近を自動更新中':' ・ 全体');
+ $('fpk').textContent=pk.length?'ピーク（赤点、大きい順）：'+pk.map(([f,v])=>`${f.toFixed(f<1000?1:0)} Hz ${v.toFixed(1)} dB`).join(' ／ '):'目立つピークはありません（中央値より10 dB以上高い山がない）。';
+ if(S.fcur!==null){const k=Math.max(1,Math.min(D.db.length-1,Math.round(S.fcur/D.df)));
+  $('fcur').textContent=`読み取り：${(k*D.df).toFixed(1)} Hz　${(D.db[k]+S.cal).toFixed(1)} dB`+SPC.ov.map((d,q)=>{if(!d)return '';const k2=Math.round(k*D.df/d.df);return k2>0&&k2<d.db.length?`　／　${S.ov[q].name}：${(d.db[k2]+S.ov[q].cal).toFixed(1)} dB`:''}).join('')}
+ else $('fcur').textContent='';
+}
+$('cv4').addEventListener('click',e=>{const A=SPC.ax,D=SPC.cur;if(!A||!D)return;const r=e.currentTarget.getBoundingClientRect(),inv=x=>{const u=Math.max(0,Math.min(1,(x-M.l)/A.pw));return A.lin?A.flo+u*(A.fhi-A.flo):A.flo*(A.fhi/A.flo)**u};
+ const x=e.clientX-r.left,k0=Math.max(1,Math.floor(inv(x-4)/D.df)),k1=Math.min(D.db.length-1,Math.ceil(inv(x+4)/D.df));let kb=k0;for(let k=k0;k<=k1;k++)if(D.db[k]>D.db[kb])kb=k;S.fcur=kb*D.df;draw()});
+$('fxs').addEventListener('click',e=>{const v=e.target.dataset?.v;if(!v)return;S.fx=v;setSeg('fxs',v);draw()});
+$('fN').onchange=()=>draw();$('fmax').onchange=()=>draw();
+$('fcsv').onclick=()=>{const D=SPC.cur;if(!D){msg('書き出すスペクトルがありません。');return}
+ const ovs=SPC.ov.map((d,q)=>d&&d.df===D.df?[S.ov[q],d]:null).filter(Boolean),cl=t=>String(t).replace(/[\r\n,]/g,' ');
+ const L2=[`# ${cl($('fcap').textContent)}, calibration_offset=${S.cal.toFixed(2)} dB`,['freq_Hz',cl(S.src||'current'),...ovs.map(([o])=>cl(o.name))].join(',')];
+ for(let k=1;k<D.db.length;k++)L2.push([(k*D.df).toFixed(3),(D.db[k]+S.cal).toFixed(2),...ovs.map(([o,d])=>k<d.db.length?(d.db[k]+o.cal).toFixed(2):'')].join(','));
+ saveBlob(new Blob([L2.join('\n')],{type:'text/csv'}),fname().replace('noise_','spectrum_'))};
 function stats(){
  const n=S.fr.length,j=JI[S.W],key=S.T,W=S.W,T=S.T;
  $('bigl').textContent=(S.live?`L${W}${T}`:`L${W}eq`)+(S.cal===0?'　未校正：フルスケール基準のdB（負の値になります）':S.cal===112?' [dB]　目安の校正値・参考値':' [dB]');$('leql').textContent=`L${W}eq`;$('maxl').textContent=`L${W}${T}max`;
@@ -457,9 +548,9 @@ function stats(){
 }
 let legH=null;
 function legend(){const h=S.ov.length?`<span><i style="background:var(--line)"></i>${esc(S.src||'現在の計測')}</span>`+S.ov.map(o=>`<span><i style="background:${o.color}"></i>${esc(o.name)}</span>`).join(''):'';
- if(h!==legH){legH=h;$('leg1').innerHTML=$('leg3').innerHTML=h}}
+ if(h!==legH){legH=h;$('leg1').innerHTML=$('leg3').innerHTML=$('leg4').innerHTML=h}}
 let pend=false;
-function draw(){if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;drawHist();drawWF();drawBands();stats();legend()})}
+function draw(){if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;drawHist();drawWF();drawBands();drawSpec();stats();legend()})}
 
 /* ---------- 操作 ---------- */
 function idxAt(cv,x){const [a,b]=vis(),pw=cv.clientWidth-M.l-M.r;let f=(x-M.l)/pw;f=Math.max(0,Math.min(0.99999,f));return a+Math.floor(f*(b-a))}
@@ -494,9 +585,7 @@ const WK=`class Tap extends AudioWorkletProcessor{constructor(){super();this.b=n
 process(inp){const c=inp[0]&&inp[0][0];if(c){let i=0;while(i<c.length){const m=Math.min(c.length-i,2048-this.n);this.b.set(c.subarray(i,i+m),this.n);this.n+=m;i+=m;
 if(this.n===2048){this.port.postMessage(this.b,[this.b.buffer]);this.b=new Float32Array(2048);this.n=0}}}return true}}registerProcessor('tap',Tap)`;
 let wl=null;
-function rec(x){if(!S.recOn)return;const a=new Int16Array(x.length);for(let i=0;i<x.length;i++)a[i]=Math.max(-32768,Math.min(32767,Math.round(x[i]*32767)));
- S.wav.push(a);S.wavN+=a.length;if(S.wavN>=S.wavFs*1800){S.recOn=false;$('recon').checked=false;msg('録音は30分で止めました（計測は続いています）。')}}
-$('recon').onchange=e=>{S.recOn=e.target.checked&&!!S.live};
+const rec=x=>pcmPush(x);
 async function startLive(){
  if(S.busy)return;
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg('このページではマイクが使えません。HTTPSで公開したページで開くか、「録音ファイルを解析」を使ってください。');return}
@@ -504,7 +593,7 @@ async function startLive(){
  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}})}
  catch(err){msg(`マイクを使えませんでした（${err.name}）。マイクの許可を確認してください。この表示枠の中ではマイクが使えないことがあります。その場合は、HTMLファイルをHTTPSで公開した場所で開くか、「録音ファイルを解析」を使ってください。`);return}
  const AC=window.AudioContext||window.webkitAudioContext,ctx=new AC();try{await ctx.resume()}catch(_){}
- reset(ctx.sampleRate);S.src='';useDev();S.wav=[];S.wavN=0;S.wavFs=ctx.sampleRate;S.recOn=$('recon').checked;
+ reset(ctx.sampleRate);S.src='';useDev();
  const src=ctx.createMediaStreamSource(stream),sink=ctx.createGain();sink.gain.value=0;sink.connect(ctx.destination);
  let node;
  try{const url=URL.createObjectURL(new Blob([WK],{type:'application/javascript'}));await ctx.audioWorklet.addModule(url);node=new AudioWorkletNode(ctx,'tap');node.port.onmessage=e=>{if(S.proc&&S.live){S.proc.push(e.data);rec(e.data)}}}
@@ -556,7 +645,7 @@ $('file').onchange=async e=>{
   const lim=Math.round(MAXF*HOP*fs);if(x.length>lim){x=x.subarray(0,lim);info+='、先頭1時間のみ'}
   reset(fs);S.src=file.name;useDev();S.view='all';setSeg('view','all');
   const ch=Math.round(fs*0.5);let t=performance.now();
-  for(let i=0;i<x.length;i+=ch){S.proc.push(x.subarray(i,Math.min(i+ch,x.length)));
+  for(let i=0;i<x.length;i+=ch){{const sub=x.subarray(i,Math.min(i+ch,x.length));S.proc.push(sub);pcmPush(sub)}
    if(performance.now()-t>50){bar.style.width=(100*i/x.length).toFixed(1)+'%';msg(`解析中… ${Math.round(100*i/x.length)}%`);await new Promise(r=>setTimeout(r));t=performance.now()}}
   msg(`${file.name}：${info}、${(x.length/fs).toFixed(1)} s`);
  }catch(err){msg(err.message||'読み込みに失敗しました。')}
@@ -584,11 +673,11 @@ $('copy').onclick=async()=>{const t=csv();if(!t){msg('書き出すデータが�
 try{if(navigator.canShare&&navigator.canShare({files:[new File(['a'],'a.csv',{type:'text/csv'})]}))$('share').hidden=false}catch(_){}
 $('share').onclick=async()=>{const t=csv();if(!t){msg('書き出すデータがありません。');return}
  try{await navigator.share({files:[new File([t],fname(),{type:'text/csv'})],title:'騒音計測データ'})}catch(_){}};
-$('wav').onclick=()=>{if(!S.wavN){msg('録音データがありません。「音声も録音する」にチェックを入れてから計測してください。');return}
- const n=S.wavN*2,h=new DataView(new ArrayBuffer(44)),w=(o,t)=>{for(let i=0;i<4;i++)h.setUint8(o+i,t.charCodeAt(i))};
+$('wav').onclick=()=>{const P=S.pcm;if(!P||!P.n){msg('保存できる音声がありません。');return}
+ const n=P.n*2,h=new DataView(new ArrayBuffer(44)),w=(o,t)=>{for(let i=0;i<4;i++)h.setUint8(o+i,t.charCodeAt(i))};
  w(0,'RIFF');h.setUint32(4,36+n,true);w(8,'WAVE');w(12,'fmt ');h.setUint32(16,16,true);h.setUint16(20,1,true);h.setUint16(22,1,true);
- h.setUint32(24,S.wavFs,true);h.setUint32(28,S.wavFs*2,true);h.setUint16(32,2,true);h.setUint16(34,16,true);w(36,'data');h.setUint32(40,n,true);
- saveBlob(new Blob([h,...S.wav],{type:'audio/wav'}),fname().replace('.csv','.wav'))};
+ h.setUint32(24,P.fs,true);h.setUint32(28,P.fs*2,true);h.setUint16(32,2,true);h.setUint16(34,16,true);w(36,'data');h.setUint32(40,n,true);
+ saveBlob(new Blob([h,P.buf.subarray(0,P.n)],{type:'audio/wav'}),fname().replace('.csv','.wav'))};
 
 /* ---------- 保存と比較（IndexedDB） ---------- */
 const OVC=['#e8830c','#1a9e6b','#8a4fd8'],FK=['e','F','S','mF','mS'];
@@ -604,19 +693,20 @@ function unpack(a,nb){const w=15+nb+R,n=Math.floor(a.length/w),fr=[];
  for(let i=0;i<n;i++){let o=i*w;const f={};for(const k of FK){f[k]=Array.from(a.subarray(o,o+3));o+=3}f.b=a.subarray(o,o+nb);f.sp=a.subarray(o+nb,o+nb+R);fr.push(f)}return fr}
 async function getRec(id){const d=await db(),tx=d.transaction(['meta','data']);
  const [m,buf]=await Promise.all([rq(tx.objectStore('meta').get(id)),rq(tx.objectStore('data').get(id))]);
- if(!m||!buf)throw new Error('missing');return {m,fr:unpack(new Float32Array(buf),m.nb)}}
+ if(!m||!buf)throw new Error('missing');let pcm=null;if(m.pcm){const pb=await rq(d.transaction('data').objectStore('data').get('p'+id));if(pb)pcm=new Int16Array(pb)}
+ return {m,pcm,fr:unpack(new Float32Array(buf),m.nb)}}
 async function list(){
  let ms;try{const d=await db();ms=await rq(d.transaction('meta').objectStore('meta').getAll())}
  catch(_){$('svlist').innerHTML='<p class="hint">この環境ではブラウザ内の保存が使えません。</p>';return}
  ms.sort((x,y)=>y.id-x.id);
- $('svlist').innerHTML=ms.length?ms.map(m=>`<div class="row" data-id="${m.id}"><b>${esc(m.name)}</b><small class="num">${dfmt(m.date)} ・ ${tfmt(m.n*m.dt)} ・ LAeq ${f1(10*Math.log10(Math.max(m.eA,1e-20))+m.cal)} dB</small><span class="seg"><button class="btn" data-a="open">開く</button><button class="btn" data-a="ov" aria-pressed="${S.ov.some(o=>o.id===m.id)}">重ねる</button><button class="btn" data-a="del">削除</button></span></div>`).join(''):'<p class="hint">保存した計測はまだありません。</p>';
+ $('svlist').innerHTML=ms.length?ms.map(m=>`<div class="row" data-id="${m.id}"><b>${esc(m.name)}</b><small class="num">${dfmt(m.date)} ・ ${tfmt(m.n*m.dt)} ・ LAeq ${f1(10*Math.log10(Math.max(m.eA,1e-20))+m.cal)} dB${m.pcm?` ・ 音声あり ${Math.max(1,Math.round(m.pcm*2/1e6))} MB`:''}</small><span class="seg"><button class="btn" data-a="open">開く</button><button class="btn" data-a="ov" aria-pressed="${S.ov.some(o=>o.id===m.id)}">重ねる</button><button class="btn" data-a="del">削除</button></span></div>`).join(''):'<p class="hint">保存した計測はまだありません。</p>';
 }
 $('svbtn').onclick=async()=>{
  if(S.live){msg('計測を停止してから保存してください。');return}
  if(!S.fr.length){msg('保存する計測がありません。');return}
  const id=Date.now(),name=$('svname').value.trim()||S.src||`計測 ${dfmt(id)}`;let eA=0;for(const f of S.fr)eA+=f.e[1];
- const m={id,name,date:id,fs:S.fs,dt:S.dt,nb:S.proc.nb,n:S.fr.length,cal:S.cal,eA:eA/S.fr.length};
- try{const d=await db(),tx=d.transaction(['meta','data'],'readwrite');tx.objectStore('meta').put(m);tx.objectStore('data').put(pack().buffer,id);await txd(tx);
+ const m={id,name,date:id,fs:S.fs,dt:S.dt,nb:S.proc.nb,n:S.fr.length,cal:S.cal,eA:eA/S.fr.length,pcm:$('svpcm').checked&&S.pcm&&S.pcm.n?S.pcm.n:0};
+ try{const d=await db(),tx=d.transaction(['meta','data'],'readwrite');tx.objectStore('meta').put(m);tx.objectStore('data').put(pack().buffer,id);if(m.pcm)tx.objectStore('data').put(S.pcm.buf.slice(0,S.pcm.n).buffer,'p'+id);await txd(tx);
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(_){}
   $('svname').value='';S.src=name;msg(`「${name}」を保存しました。`);list();draw()}
  catch(_){msg('保存できませんでした（空き容量、またはプライベートブラウズの制限の可能性があります）。')}
@@ -624,23 +714,23 @@ $('svbtn').onclick=async()=>{
 $('svlist').addEventListener('click',async e=>{
  const bt=e.target.closest('[data-a]');if(!bt)return;const id=Number(bt.closest('[data-id]').dataset.id),act=bt.dataset.a;
  try{
-  if(act==='open'){if(S.busy)return;stopLive();const {m,fr}=await getRec(id);reset(m.fs);S.fr=fr;S.cal=m.cal;$('cal').value=S.cal.toFixed(1);S.src=m.name;S.view='all';setSeg('view','all');
+  if(act==='open'){if(S.busy)return;stopLive();const {m,fr,pcm}=await getRec(id);reset(m.fs);S.fr=fr;S.pcm=pcm?{buf:pcm,n:pcm.length,fs:m.fs,full:true}:null;S.cal=m.cal;$('cal').value=S.cal.toFixed(1);S.src=m.name;S.view='all';setSeg('view','all');
    msg(`「${m.name}」を開きました（校正オフセットは保存時の ${m.cal.toFixed(1)} dB）。`);draw()}
   else if(act==='ov'){const k=S.ov.findIndex(o=>o.id===id);
    if(k>=0)S.ov.splice(k,1);
-   else{if(S.ov.length>=3){msg('重ねられるのは3件までです。');return}const {m,fr}=await getRec(id);
-    S.ov.push({id,name:m.name,cal:m.cal,nb:m.nb,fr,color:OVC.find(c=>!S.ov.some(o=>o.color===c))});
+   else{if(S.ov.length>=3){msg('重ねられるのは3件までです。');return}const {m,fr,pcm}=await getRec(id);
+    S.ov.push({id,name:m.name,cal:m.cal,nb:m.nb,fs:m.fs,pcm,fr,color:OVC.find(c=>!S.ov.some(o=>o.color===c))});
     if(!S.fr.length)msg('重ねる相手になる計測がまだありません。計測するか、別の保存を「開く」で表示してください。')}
    list();draw()}
   else if(act==='del'){if(bt.dataset.sure!=='1'){bt.dataset.sure='1';bt.textContent='本当に削除';setTimeout(()=>{bt.dataset.sure='';bt.textContent='削除'},3000);return}
-   const d=await db(),tx=d.transaction(['meta','data'],'readwrite');tx.objectStore('meta').delete(id);tx.objectStore('data').delete(id);await txd(tx);
+   const d=await db(),tx=d.transaction(['meta','data'],'readwrite');tx.objectStore('meta').delete(id);tx.objectStore('data').delete(id);tx.objectStore('data').delete('p'+id);await txd(tx);
    S.ov=S.ov.filter(o=>o.id!==id);msg('削除しました。');list();draw()}
  }catch(_){msg('保存データを読み込めませんでした。')}
 });
-list();
+fillN(48000);list();
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 
-const ro=new ResizeObserver(draw);for(const id of ['cv1','cv2','cv3'])ro.observe($(id));
+const ro=new ResizeObserver(draw);for(const id of ['cv1','cv2','cv3','cv4'])ro.observe($(id));
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',draw);
 const mo=new MutationObserver(draw);mo.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 draw();
