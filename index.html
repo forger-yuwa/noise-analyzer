@@ -61,7 +61,7 @@ header select{background:#142a63;border-color:#2a4285;color:#fff}
 </style>
 <header>
  <div class="wrap">
-  <div class="top"><h1>騒音計測アナライザ</h1><div id="status">待機中 ・ 校正オフセット +0.0 dB</div></div>
+  <div class="top"><h1>騒音計測アナライザ</h1><div id="status">待機中</div></div>
   <div class="read">
    <div class="lead"><span id="bigl">LAF</span><b id="big" class="num">––.–</b></div>
    <div><span id="leql">LAeq</span><b id="h-leq" class="num">––.–</b></div>
@@ -164,8 +164,8 @@ input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
 
   <section class="card">
    <h2>校正と書き出し</h2>
-   <div class="ctl2"><label>校正オフセット <input id="cal" type="number" step="0.1" value="0"> dB</label><button class="btn" id="calapx">目安値（+112 dB）を入れる</button></div>
-   <p class="hint">校正器がないときの仮の値です。Androidの互換性基準（1 kHz・90 dB SPLが16 bitでRMS 2500になる感度）から出した値で、機種によって数dB〜10 dB程度ずれます。信頼できる騒音計と並べて測り、差の分だけこの欄の数値を直すと、もっと合います。</p>
+   <div class="ctl2"><label>校正オフセット <input id="cal" type="number" step="0.1" value="0"> dB</label><button class="btn" id="calapx">目安値（+112 dB）に戻す</button></div>
+   <p class="hint">最初は目安値の+112 dBが入っています。校正器がないときの仮の値です。Androidの互換性基準（1 kHz・90 dB SPLが16 bitでRMS 2500になる感度）から出した値で、機種によって数dB〜10 dB程度ずれます。信頼できる騒音計と並べて測り、差の分だけこの欄の数値を直すと、もっと合います。</p>
    <div class="ctl2"><label>基準音 <input id="calref" type="number" step="0.1" value="94.0"> dB</label><button class="btn" id="calset">現在値をこの値に合わせる</button></div>
    <p class="hint">校正器（1 kHz・94 dBなど）をマイクに当てて計測し、ボタンを押すと、選択区間（未選択なら直近2秒、停止中は全体）のLZeqが基準値になるようオフセットを決めます。未校正のときの表示はdB re フルスケールです。</p>
    <div class="ctl2"><button class="btn" id="csv">CSVを保存</button><button class="btn" id="copy">CSVをコピー</button><button class="btn" id="share" hidden>CSVを共有</button></div>
@@ -302,7 +302,8 @@ class Proc{
 
 /* ---------- 状態 ---------- */
 const S={proc:null,fr:[],fs:0,dt:0.1,live:null,sel:null,view:'all',zoom:null,wf:'fft',W:'A',T:'F',BW:'Z',cal:0,devCal:0,src:'',busy:false,wb:[],wr:[],ov:[],wav:[],wavN:0,wavFs:0,recOn:false};
-try{const c=parseFloat(localStorage.getItem('nz-cal'));if(isFinite(c))S.cal=S.devCal=c}catch(_){}
+S.cal=S.devCal=112;
+try{const c=parseFloat(localStorage.getItem('nz-cal'));if(isFinite(c)&&localStorage.getItem('nz-cal-set')==='1')S.cal=S.devCal=c}catch(_){}
 $('cal').value=S.cal.toFixed(1);
 const L=ms=>10*Math.log10(Math.max(ms,1e-20))+S.cal;
 const f1=v=>isFinite(v)?v.toFixed(1):'–';
@@ -439,9 +440,9 @@ function drawBands(){
 
 function stats(){
  const n=S.fr.length,j=JI[S.W],key=S.T,W=S.W,T=S.T;
- $('bigl').textContent=(S.live?`L${W}${T}`:`L${W}eq`)+(S.cal===0?'　未校正：フルスケール基準のdB（負の値になります）':' [dB]');$('leql').textContent=`L${W}eq`;$('maxl').textContent=`L${W}${T}max`;
+ $('bigl').textContent=(S.live?`L${W}${T}`:`L${W}eq`)+(S.cal===0?'　未校正：フルスケール基準のdB（負の値になります）':S.cal===112?' [dB]　目安の校正値・参考値':' [dB]');$('leql').textContent=`L${W}eq`;$('maxl').textContent=`L${W}${T}max`;
  $('s-leql').textContent=`L${W}eq`;$('s-maxl').textContent=`L${W}${T}max`;$('s-minl').textContent=`L${W}${T}min`;
- $('status').textContent=(S.live?'計測中':S.src?`解析：${S.src}`:'待機中')+` ・ 校正オフセット ${S.cal>=0?'+':''}${S.cal.toFixed(1)} dB`+(S.cal===0?'（未校正）':'');
+ $('status').textContent=(S.live?'計測中':S.src?`解析：${S.src}`:'待機中')+` ・ 校正オフセット ${S.cal>=0?'+':''}${S.cal.toFixed(1)} dB`+(S.cal===0?'（未校正）':S.cal===112?'（目安値）':'');
  const ids=['s-leq','s-max','s-min','s-l5','s-l10','s-l50','s-l90','s-l95'];
  if(!n){ids.forEach(i=>$(i).textContent='–');return}
  let e=0,mx=0;for(const f of S.fr){e+=f.e[j];const m=key==='F'?f.mF[j]:f.mS[j];if(m>mx)mx=m}
@@ -479,7 +480,7 @@ $('W').onchange=e=>{S.W=e.target.value;draw()};
 $('T').onchange=e=>{S.T=e.target.value;draw()};
 $('BW').onchange=e=>{S.BW=e.target.value;setW();draw()};
 $('hi').oninput=draw;$('dr').oninput=draw;
-const saveCal=()=>{S.devCal=S.cal;try{localStorage.setItem('nz-cal',String(S.cal))}catch(_){}};
+const saveCal=()=>{S.devCal=S.cal;try{localStorage.setItem('nz-cal',String(S.cal));localStorage.setItem('nz-cal-set','1')}catch(_){}};
 $('cal').onchange=e=>{const v=parseFloat(e.target.value);S.cal=isFinite(v)?v:0;saveCal();draw()};
 $('calapx').onclick=()=>{S.cal=112;$('cal').value='112.0';saveCal();msg('校正オフセットを目安値の +112.0 dB にしました。機種差があるので参考値です。');draw()};
 $('calset').onclick=()=>{const n=S.fr.length;if(!n){msg('校正の前に、基準音を計測してください。');return}
