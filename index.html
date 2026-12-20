@@ -605,10 +605,7 @@ async function startLive(){
   {...base,echoCancellation:{exact:false},noiseSuppression:{exact:false},autoGainControl:{exact:false}},
   {...base,echoCancellation:{exact:false},noiseSuppression:false,autoGainControl:false},
   {...base,echoCancellation:false,noiseSuppression:false,autoGainControl:false}]};
- const tries=[...(mic?mk(mic):[]),...mk('')],_unused=[
-  {...base,echoCancellation:{exact:false},noiseSuppression:{exact:false},autoGainControl:{exact:false}},
-  {...base,echoCancellation:{exact:false},noiseSuppression:false,autoGainControl:false},
-  {...base,echoCancellation:false,noiseSuppression:false,autoGainControl:false}];
+ const tries=[...(mic?mk(mic):[]),...mk('')];
  let stream=null,err=null;
  for(const a of tries){try{stream=await navigator.mediaDevices.getUserMedia({audio:a});break}catch(e){err=e;if(e.name==='NotAllowedError'||e.name==='SecurityError')break}}
  if(!stream){msg(`マイクを使えませんでした（${err?err.name:'不明'}）。マイクの許可を確認してください。`);return}
