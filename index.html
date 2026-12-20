@@ -9,6 +9,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b1f4b">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="騒音計測">
 <title>騒音計測アナライザ</title>
 <meta name="claude:search" content="スマートフォンのマイクや録音ファイルから騒音を計測・解析するツール。A/C/Z特性とFast/Slow時間重み付きのオーバーオール値の時間履歴、FFTまたは1/3オクターブのウォーターフォール（スペクトログラム）、指定時刻や区間の1/3オクターブバンドレベルを表示する。騒音計アプリ、サウンドレベルメータ、周波数分析器に相当する。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -101,6 +108,13 @@ details summary{cursor:pointer;font-size:14px;min-height:32px}
 .notes{font-size:14px;color:var(--mute);margin:0;padding-left:1.2em}
 .notes li{margin:4px 0}
 #probe{position:absolute;visibility:hidden}
+.ovleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;margin:0}.ovleg:empty{display:none}
+.ovleg i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px}
+#svname{flex:1 1 200px;min-height:44px;border-radius:10px;border:1px solid var(--grid);background:var(--panel);padding:0 10px}
+#svlist{display:grid;gap:8px}
+#svlist .row{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;border-top:1px solid var(--grid);padding-top:8px}
+#svlist .row b{flex:1 1 160px;overflow-wrap:anywhere}#svlist .row small{color:var(--mute);flex:1 1 200px}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
 </style>
 <main>
  <section class="card">
@@ -108,6 +122,7 @@ details summary{cursor:pointer;font-size:14px;min-height:32px}
    <div class="seg" id="view"><button class="btn" data-v="all" aria-pressed="true">全体</button><button class="btn" data-v="last" aria-pressed="false">直近60秒</button><button class="btn" data-v="zoom" aria-pressed="false">選択範囲を拡大</button><button class="btn" id="clr">選択解除</button></div>
   </div>
   <canvas id="cv1"></canvas>
+  <p class="ovleg" id="leg1"></p>
   <p class="hint">グラフ（下のウォーターフォールも）をタップでその時刻、横になぞると区間を選択。1/3オクターブ図と統計値が選択に追従します。青線：時間重み付き値、灰色：100 ms Leq。</p>
   <div class="stats">
    <div class="k"><span id="s-leql">LAeq</span><b id="s-leq" class="num">–</b></div>
@@ -142,7 +157,8 @@ details summary{cursor:pointer;font-size:14px;min-height:32px}
    </div>
    <p id="cap" class="num">–</p>
    <canvas id="cv3"></canvas>
-   <p class="hint">青棒：バンドLeq、赤の目盛：区間内の100 ms Leqの最大値、右端：オーバーオール（A・C・Z）。</p>
+   <p class="ovleg" id="leg3"></p>
+   <p class="hint">青棒：バンドLeq、赤の目盛：区間内の100 ms Leqの最大値、右端：オーバーオール（A・C・Z）。重ねた過去の計測は色付きの折れ線（同じ時間範囲のLeq、選択なしなら全体）。</p>
    <details><summary>バンドごとの数値</summary><div class="vals num" id="vals"></div></details>
   </section>
 
@@ -151,8 +167,10 @@ details summary{cursor:pointer;font-size:14px;min-height:32px}
    <div class="ctl2"><label>校正オフセット <input id="cal" type="number" step="0.1" value="0"> dB</label></div>
    <div class="ctl2"><label>基準音 <input id="calref" type="number" step="0.1" value="94.0"> dB</label><button class="btn" id="calset">現在値をこの値に合わせる</button></div>
    <p class="hint">校正器（1 kHz・94 dBなど）をマイクに当てて計測し、ボタンを押すと、選択区間（未選択なら直近2秒、停止中は全体）のLZeqが基準値になるようオフセットを決めます。未校正のときの表示はdB re フルスケールです。</p>
-   <div class="ctl2"><button class="btn" id="csv">CSVを保存</button><button class="btn" id="copy">CSVをコピー</button></div>
+   <div class="ctl2"><button class="btn" id="csv">CSVを保存</button><button class="btn" id="copy">CSVをコピー</button><button class="btn" id="share" hidden>CSVを共有</button></div>
    <p class="hint" id="csvinfo">100 msごとの全データ（A/C/Zの100 ms Leq・Fast・Slow・Fmax、Z特性の1/3オクターブ）を書き出します。</p>
+   <div class="ctl2"><label><input type="checkbox" id="recon"> 音声も録音する</label><button class="btn" id="wav">WAVを保存</button></div>
+   <p class="hint">チェックを入れて計測すると、マイクの生波形を16 bit WAVで保存できます（最長30分）。保存したWAVは「録音ファイルを解析」で再解析できます。</p>
    <ul class="notes">
     <li>スマホ内蔵マイクは感度も周波数特性も保証されていません。JIS C 1509・IEC 61672の騒音計ではないので、値は参考値です。とくに低域と高域は実際より低めに出やすいです。</li>
     <li>1/3オクターブは、IEC 61260の中心周波数（基底10）に置いた3次バターワース帯域通過フィルタ（6次）を時間領域で使っています。</li>
@@ -163,6 +181,12 @@ details summary{cursor:pointer;font-size:14px;min-height:32px}
    </ul>
   </section>
  </div>
+ <section class="card">
+  <h2>保存と比較</h2>
+  <div class="ctl2"><input id="svname" type="text" maxlength="60" placeholder="計測名（例：工場北側 昼）"><button class="btn" id="svbtn">この計測を保存</button></div>
+  <div id="svlist"></div>
+  <p class="hint">保存先はこの端末のブラウザ内データベース（IndexedDB）です。「開く」で過去の計測を表示し直し、「重ねる」で今の表示に最大3件まで重ねます（時間履歴と1/3オクターブ図）。音声そのものは保存しません。ブラウザのサイトデータを消すと保存も消えるので、残したい計測はCSVでも保存してください。</p>
+ </section>
  <span id="probe"></span>
 </main>
 
@@ -276,12 +300,16 @@ class Proc{
 }
 
 /* ---------- 状態 ---------- */
-const S={proc:null,fr:[],fs:0,dt:0.1,live:null,sel:null,view:'all',zoom:null,wf:'fft',W:'A',T:'F',BW:'Z',cal:0,src:'',busy:false,wb:[],wr:[]};
-try{const c=parseFloat(localStorage.getItem('nz-cal'));if(isFinite(c))S.cal=c}catch(_){}
+const S={proc:null,fr:[],fs:0,dt:0.1,live:null,sel:null,view:'all',zoom:null,wf:'fft',W:'A',T:'F',BW:'Z',cal:0,devCal:0,src:'',busy:false,wb:[],wr:[],ov:[],wav:[],wavN:0,wavFs:0,recOn:false};
+try{const c=parseFloat(localStorage.getItem('nz-cal'));if(isFinite(c))S.cal=S.devCal=c}catch(_){}
 $('cal').value=S.cal.toFixed(1);
 const L=ms=>10*Math.log10(Math.max(ms,1e-20))+S.cal;
 const f1=v=>isFinite(v)?v.toFixed(1):'–';
 const msg=t=>{$('msg').textContent=t||''};
+const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const dfmt=ms=>{const d=new Date(ms),p=v=>String(v).padStart(2,'0');return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`};
+const useDev=()=>{S.cal=S.devCal;$('cal').value=S.cal.toFixed(1)};
+const ovv=(o,i)=>10*Math.log10(Math.max(o.fr[i][S.T][JI[S.W]],1e-20))+o.cal;
 function setW(){if(!S.proc)return;S.wb=S.proc.bands.map(b=>wdb(b.fm,S.BW));S.wr=S.proc.rowF.map(f=>wdb(f,S.BW))}
 function reset(fs){
  S.fs=fs;S.proc=new Proc(fs);S.dt=S.proc.hop/fs;S.fr=[];S.sel=null;S.zoom=null;
@@ -323,18 +351,19 @@ function drawHist(){
  if(!n){empty(g,C,w,h,'計測を始めるか、録音ファイルを選んでください');return}
  const j=JI[S.W],fr=S.fr,key=S.T,v=i=>L(fr[i][key][j]),q=i=>L(fr[i].e[j]);
  let mn=Infinity,mx=-Infinity;for(let i=a;i<b;i++){const x=v(i),y=q(i);if(x<mn)mn=x;if(y<mn)mn=y;if(x>mx)mx=x;if(y>mx)mx=y}
+ for(const o of S.ov){const e2=Math.min(b,o.fr.length);for(let i=a;i<e2;i++){const x=ovv(o,i);if(x<mn)mn=x;if(x>mx)mx=x}}
  let hi=Math.ceil((mx+3)/10)*10,lo=Math.floor((mn-3)/10)*10;if(hi-lo<30)lo=hi-30;
  const Y=d=>M.t+(hi-d)/(hi-lo)*ph,stp=hi-lo>80?20:10;
  g.textAlign='right';g.textBaseline='middle';
  for(let d=lo;d<=hi;d+=stp){g.strokeStyle=C.grid;g.beginPath();g.moveTo(M.l,Y(d));g.lineTo(M.l+pw,Y(d));g.stroke();g.fillStyle=C.mute;g.fillText(d,M.l-6,Y(d))}
  xTicks(g,C,a,n,pw,h);
- const env=(fn,c,lw)=>{g.strokeStyle=c;g.lineWidth=lw;g.beginPath();
-  if(n<=pw){for(let i=a;i<b;i++){const x=M.l+(i-a+0.5)/n*pw,y=Y(fn(i));i===a?g.moveTo(x,y):g.lineTo(x,y)}}
-  else{const cols=Math.floor(pw);for(let c2=0;c2<cols;c2++){const i0=a+Math.floor(c2*n/cols),i1=Math.max(i0+1,a+Math.floor((c2+1)*n/cols));let lo2=Infinity,hi2=-Infinity;
+ const env=(fn,c,lw,e=b)=>{if(e<=a)return;g.strokeStyle=c;g.lineWidth=lw;g.beginPath();let first=true;
+  if(n<=pw){for(let i=a;i<e;i++){const x=M.l+(i-a+0.5)/n*pw,y=Y(fn(i));first?g.moveTo(x,y):g.lineTo(x,y);first=false}}
+  else{const cols=Math.floor(pw);for(let c2=0;c2<cols;c2++){const i0=a+Math.floor(c2*n/cols),i1=Math.min(e,Math.max(i0+1,a+Math.floor((c2+1)*n/cols)));if(i0>=e)break;let lo2=Infinity,hi2=-Infinity;
    for(let i=i0;i<i1;i++){const y=fn(i);if(y<lo2)lo2=y;if(y>hi2)hi2=y}const x=M.l+c2+0.5;
-   if(c2===0)g.moveTo(x,Y(hi2));else g.lineTo(x,Y(hi2));g.lineTo(x,Y(lo2))}}
+   first?g.moveTo(x,Y(hi2)):g.lineTo(x,Y(hi2));first=false;g.lineTo(x,Y(lo2))}}
   g.stroke()};
- g.save();g.beginPath();g.rect(M.l,M.t,pw,ph);g.clip();env(q,C.eq,1);env(v,C.line,1.6);g.restore();
+ g.save();g.beginPath();g.rect(M.l,M.t,pw,ph);g.clip();env(q,C.eq,1);for(const o of S.ov)env(i=>ovv(o,i),o.color,1.4,Math.min(b,o.fr.length));env(v,C.line,1.6);g.restore();
  selOverlay(g,C,a,n,pw,ph,false);
  g.fillStyle=C.mute;g.textAlign='left';g.textBaseline='top';g.fillText('dB',4,M.t);
  if(S.sel&&S.sel[0]===S.sel[1]){const i=S.sel[0];g.fillStyle=C.ink;g.textAlign='left';
@@ -377,12 +406,19 @@ function bandData(){
  return {lv:Array.from(ms,(v,k)=>L(v/cnt)+S.wb[k]),mx:Array.from(mx,(v,k)=>L(v)+S.wb[k]),ov:[['A',L(e[1]/cnt)],['C',L(e[2]/cnt)],['Z',L(e[0]/cnt)]],cnt,
   cap:cnt===1?`t = ${t0.toFixed(1)}–${t1.toFixed(1)} s の100 ms Leq`:`${t0.toFixed(1)}–${t1.toFixed(1)} s のLeq（${(t1-t0).toFixed(1)} s）`};
 }
+function ovBand(o){
+ const n=o.fr.length;let a=0,b=n-1;if(S.sel){a=S.sel[0];b=Math.min(S.sel[1],n-1);if(a>b)return null}
+ const nb=o.nb,ms=new Float64Array(nb),e=[0,0,0],cnt=b-a+1;
+ for(let i=a;i<=b;i++){const f=o.fr[i];for(let k=0;k<nb;k++)ms[k]+=f.b[k];for(let j=0;j<3;j++)e[j]+=f.e[j]}
+ const d=v=>10*Math.log10(Math.max(v/cnt,1e-20))+o.cal;
+ return {lv:Array.from(ms,(v,k)=>d(v)+wdb(1000*10**((k-17)/10),S.BW)),ov:[d(e[1]),d(e[2]),d(e[0])]};
+}
 function drawBands(){
  const cv=$('cv3'),{g,w,h,pw,ph}=prep(cv),C=colors(),D=bandData();
  g.strokeStyle=C.grid;g.strokeRect(M.l,M.t,pw,ph);
  if(!D){empty(g,C,w,h,'データなし');$('cap').textContent='–';$('vals').innerHTML='';return}
  $('cap').textContent=`${D.cap}（バンド：${S.BW}特性）`+(S.sel?'':S.live?' ・ 最新':' ・ 全体');
- const P=S.proc,nb=P.nb,all=[...D.lv,...(D.cnt>1?D.mx:[]),...D.ov.map(o=>o[1])];
+ const P=S.proc,nb=P.nb,OD=S.ov.map(ovBand),all=[...D.lv,...(D.cnt>1?D.mx:[]),...D.ov.map(o=>o[1]),...OD.flatMap(d=>d?[...d.lv.slice(0,nb),...d.ov]:[])];
  let mx=Math.max(...all),mn=Math.min(...D.lv);let hi=Math.ceil((mx+3)/10)*10,lo=Math.floor((mn-5)/10)*10;if(hi-lo<40)lo=hi-40;
  const Y=d=>M.t+(hi-Math.max(lo,Math.min(hi,d)))/(hi-lo)*ph,slots=nb+4,sw=pw/slots,bw=Math.max(2,sw*0.72);
  g.textAlign='right';g.textBaseline='middle';const stp=hi-lo>80?20:10;
@@ -392,6 +428,10 @@ function drawBands(){
   if(D.cnt>1){g.fillStyle=C.acc;g.fillRect(x-bw/2,Y(D.mx[k])-1,bw,2.5)}
   if(OCTL.includes(P.bands[k].nom)){g.fillStyle=C.mute;g.fillText(P.bands[k].nom,x,h-M.b+5)}}
  D.ov.forEach(([nm,v],i)=>{const x=M.l+(nb+1+i+0.5)*sw;g.fillStyle=nm===S.W?C.acc:C.eq;g.fillRect(x-bw/2,Y(v),bw,M.t+ph-Y(v));g.fillStyle=C.mute;g.fillText(nm,x,h-M.b+5)});
+ OD.forEach((d,q)=>{if(!d)return;const c=S.ov[q].color,m=Math.min(nb,d.lv.length);g.strokeStyle=c;g.fillStyle=c;g.lineWidth=1.6;g.beginPath();
+  for(let k=0;k<m;k++){const x=M.l+(k+0.5)*sw,y=Y(d.lv[k]);k?g.lineTo(x,y):g.moveTo(x,y)}g.stroke();
+  for(let k=0;k<m;k++){g.beginPath();g.arc(M.l+(k+0.5)*sw,Y(d.lv[k]),2.2,0,7);g.fill()}
+  d.ov.forEach((v,i)=>{const x=M.l+(nb+1+i+0.5)*sw;g.fillRect(x-bw/2-1,Y(v)-1.5,bw+2,3)})});
  g.textAlign='left';g.fillStyle=C.mute;g.fillText('dB',4,M.t);
  $('vals').innerHTML=P.bands.map((B,k)=>`<div><span>${B.nom} Hz</span> ${f1(D.lv[k])}</div>`).join('')+D.ov.map(([nm,v])=>`<div><span>L${nm}eq</span> ${f1(v)}</div>`).join('');
 }
@@ -413,8 +453,11 @@ function stats(){
  [5,10,50,90,95].forEach(p=>$('s-l'+p).textContent=f1(pc(p)));
  $('s-rng').textContent=`対象区間：${(a*S.dt).toFixed(1)}–${((b+1)*S.dt).toFixed(1)} s（${S.sel?'選択':'全体'}、${b-a+1}フレーム）。Ln はL${W}${T}を100 msごとに読んだ値の時間率騒音レベル。`;
 }
+let legH=null;
+function legend(){const h=S.ov.length?`<span><i style="background:var(--line)"></i>${esc(S.src||'現在の計測')}</span>`+S.ov.map(o=>`<span><i style="background:${o.color}"></i>${esc(o.name)}</span>`).join(''):'';
+ if(h!==legH){legH=h;$('leg1').innerHTML=$('leg3').innerHTML=h}}
 let pend=false;
-function draw(){if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;drawHist();drawWF();drawBands();stats()})}
+function draw(){if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;drawHist();drawWF();drawBands();stats();legend()})}
 
 /* ---------- 操作 ---------- */
 function idxAt(cv,x){const [a,b]=vis(),pw=cv.clientWidth-M.l-M.r;let f=(x-M.l)/pw;f=Math.max(0,Math.min(0.99999,f));return a+Math.floor(f*(b-a))}
@@ -433,7 +476,7 @@ $('W').onchange=e=>{S.W=e.target.value;draw()};
 $('T').onchange=e=>{S.T=e.target.value;draw()};
 $('BW').onchange=e=>{S.BW=e.target.value;setW();draw()};
 $('hi').oninput=draw;$('dr').oninput=draw;
-const saveCal=()=>{try{localStorage.setItem('nz-cal',String(S.cal))}catch(_){}};
+const saveCal=()=>{S.devCal=S.cal;try{localStorage.setItem('nz-cal',String(S.cal))}catch(_){}};
 $('cal').onchange=e=>{const v=parseFloat(e.target.value);S.cal=isFinite(v)?v:0;saveCal();draw()};
 $('calset').onclick=()=>{const n=S.fr.length;if(!n){msg('校正の前に、基準音を計測してください。');return}
  const ref=parseFloat($('calref').value);if(!isFinite(ref))return;
@@ -446,6 +489,9 @@ const WK=`class Tap extends AudioWorkletProcessor{constructor(){super();this.b=n
 process(inp){const c=inp[0]&&inp[0][0];if(c){let i=0;while(i<c.length){const m=Math.min(c.length-i,2048-this.n);this.b.set(c.subarray(i,i+m),this.n);this.n+=m;i+=m;
 if(this.n===2048){this.port.postMessage(this.b,[this.b.buffer]);this.b=new Float32Array(2048);this.n=0}}}return true}}registerProcessor('tap',Tap)`;
 let wl=null;
+function rec(x){if(!S.recOn)return;const a=new Int16Array(x.length);for(let i=0;i<x.length;i++)a[i]=Math.max(-32768,Math.min(32767,Math.round(x[i]*32767)));
+ S.wav.push(a);S.wavN+=a.length;if(S.wavN>=S.wavFs*1800){S.recOn=false;$('recon').checked=false;msg('録音は30分で止めました（計測は続いています）。')}}
+$('recon').onchange=e=>{S.recOn=e.target.checked&&!!S.live};
 async function startLive(){
  if(S.busy)return;
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg('このページではマイクが使えません。HTTPSで公開したページで開くか、「録音ファイルを解析」を使ってください。');return}
@@ -453,11 +499,11 @@ async function startLive(){
  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}})}
  catch(err){msg(`マイクを使えませんでした（${err.name}）。マイクの許可を確認してください。この表示枠の中ではマイクが使えないことがあります。その場合は、HTMLファイルをHTTPSで公開した場所で開くか、「録音ファイルを解析」を使ってください。`);return}
  const AC=window.AudioContext||window.webkitAudioContext,ctx=new AC();try{await ctx.resume()}catch(_){}
- reset(ctx.sampleRate);S.src='';
+ reset(ctx.sampleRate);S.src='';useDev();S.wav=[];S.wavN=0;S.wavFs=ctx.sampleRate;S.recOn=$('recon').checked;
  const src=ctx.createMediaStreamSource(stream),sink=ctx.createGain();sink.gain.value=0;sink.connect(ctx.destination);
  let node;
- try{const url=URL.createObjectURL(new Blob([WK],{type:'application/javascript'}));await ctx.audioWorklet.addModule(url);node=new AudioWorkletNode(ctx,'tap');node.port.onmessage=e=>S.proc&&S.live&&S.proc.push(e.data)}
- catch(_){node=ctx.createScriptProcessor(4096,1,1);node.onaudioprocess=e=>S.live&&S.proc.push(new Float32Array(e.inputBuffer.getChannelData(0)))}
+ try{const url=URL.createObjectURL(new Blob([WK],{type:'application/javascript'}));await ctx.audioWorklet.addModule(url);node=new AudioWorkletNode(ctx,'tap');node.port.onmessage=e=>{if(S.proc&&S.live){S.proc.push(e.data);rec(e.data)}}}
+ catch(_){node=ctx.createScriptProcessor(4096,1,1);node.onaudioprocess=e=>{if(S.live){const x=new Float32Array(e.inputBuffer.getChannelData(0));S.proc.push(x);rec(x)}}}
  src.connect(node);node.connect(sink);
  S.live={ctx,stream,node,src};S.view='last';setSeg('view','last');
  const tr=stream.getAudioTracks()[0],st=tr.getSettings?tr.getSettings():{};
@@ -503,7 +549,7 @@ $('file').onchange=async e=>{
    catch(_){throw new Error('この形式は読み込めませんでした。WAVで録音したファイルを試してください。')}
    finally{try{ctx.close()}catch(_){}}}
   const lim=Math.round(MAXF*HOP*fs);if(x.length>lim){x=x.subarray(0,lim);info+='、先頭1時間のみ'}
-  reset(fs);S.src=file.name;S.view='all';setSeg('view','all');
+  reset(fs);S.src=file.name;useDev();S.view='all';setSeg('view','all');
   const ch=Math.round(fs*0.5);let t=performance.now();
   for(let i=0;i<x.length;i+=ch){S.proc.push(x.subarray(i,Math.min(i+ch,x.length)));
    if(performance.now()-t>50){bar.style.width=(100*i/x.length).toFixed(1)+'%';msg(`解析中… ${Math.round(100*i/x.length)}%`);await new Promise(r=>setTimeout(r));t=performance.now()}}
@@ -522,13 +568,72 @@ function csv(){
 }
 const DL=window.claude&&window.claude.use?window.claude.use('downloads').catch(()=>null):Promise.resolve(null);
 const fname=()=>{const d=new Date(),p=v=>String(v).padStart(2,'0');return `noise_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.csv`};
+function saveBlob(blob,name){try{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000);msg(`${name} を保存しました（ダウンロード先を確認してください）。`)}
+ catch(_){msg('保存できませんでした。')}}
 $('csv').onclick=async()=>{const t=csv();if(!t){msg('書き出すデータがありません。');return}
  const name=fname(),dl=window.claude?await DL:null;
  if(dl){try{await dl.save({filename:name,data:t});msg(`${name} を保存しました。`)}catch(_){msg('保存できませんでした。「CSVをコピー」を使ってください。')}return}
- try{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
- catch(_){msg('保存できませんでした。「CSVをコピー」を使ってください。')}};
+ saveBlob(new Blob([t],{type:'text/csv'}),name)};
 $('copy').onclick=async()=>{const t=csv();if(!t){msg('書き出すデータがありません。');return}
  try{await navigator.clipboard.writeText(t);msg(`CSV（${S.fr.length}行）をコピーしました。`)}catch(_){msg('コピーできませんでした。')}};
+try{if(navigator.canShare&&navigator.canShare({files:[new File(['a'],'a.csv',{type:'text/csv'})]}))$('share').hidden=false}catch(_){}
+$('share').onclick=async()=>{const t=csv();if(!t){msg('書き出すデータがありません。');return}
+ try{await navigator.share({files:[new File([t],fname(),{type:'text/csv'})],title:'騒音計測データ'})}catch(_){}};
+$('wav').onclick=()=>{if(!S.wavN){msg('録音データがありません。「音声も録音する」にチェックを入れてから計測してください。');return}
+ const n=S.wavN*2,h=new DataView(new ArrayBuffer(44)),w=(o,t)=>{for(let i=0;i<4;i++)h.setUint8(o+i,t.charCodeAt(i))};
+ w(0,'RIFF');h.setUint32(4,36+n,true);w(8,'WAVE');w(12,'fmt ');h.setUint32(16,16,true);h.setUint16(20,1,true);h.setUint16(22,1,true);
+ h.setUint32(24,S.wavFs,true);h.setUint32(28,S.wavFs*2,true);h.setUint16(32,2,true);h.setUint16(34,16,true);w(36,'data');h.setUint32(40,n,true);
+ saveBlob(new Blob([h,...S.wav],{type:'audio/wav'}),fname().replace('.csv','.wav'))};
+
+/* ---------- 保存と比較（IndexedDB） ---------- */
+const OVC=['#e8830c','#1a9e6b','#8a4fd8'],FK=['e','F','S','mF','mS'];
+let dbp=null;
+const db=()=>dbp||(dbp=new Promise((ok,ng)=>{const r=indexedDB.open('noise-analyzer',1);
+ r.onupgradeneeded=()=>{r.result.createObjectStore('meta',{keyPath:'id'});r.result.createObjectStore('data')};
+ r.onsuccess=()=>ok(r.result);r.onerror=()=>ng(r.error)}));
+const rq=r=>new Promise((ok,ng)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>ng(r.error)});
+const txd=tx=>new Promise((ok,ng)=>{tx.oncomplete=ok;tx.onerror=tx.onabort=()=>ng(tx.error)});
+function pack(){const nb=S.proc.nb,w=15+nb+R,a=new Float32Array(S.fr.length*w);
+ S.fr.forEach((f,i)=>{let o=i*w;for(const k of FK){a.set(f[k],o);o+=3}a.set(f.b,o);a.set(f.sp,o+nb)});return a}
+function unpack(a,nb){const w=15+nb+R,n=Math.floor(a.length/w),fr=[];
+ for(let i=0;i<n;i++){let o=i*w;const f={};for(const k of FK){f[k]=Array.from(a.subarray(o,o+3));o+=3}f.b=a.subarray(o,o+nb);f.sp=a.subarray(o+nb,o+nb+R);fr.push(f)}return fr}
+async function getRec(id){const d=await db(),tx=d.transaction(['meta','data']);
+ const [m,buf]=await Promise.all([rq(tx.objectStore('meta').get(id)),rq(tx.objectStore('data').get(id))]);
+ if(!m||!buf)throw new Error('missing');return {m,fr:unpack(new Float32Array(buf),m.nb)}}
+async function list(){
+ let ms;try{const d=await db();ms=await rq(d.transaction('meta').objectStore('meta').getAll())}
+ catch(_){$('svlist').innerHTML='<p class="hint">この環境ではブラウザ内の保存が使えません。</p>';return}
+ ms.sort((x,y)=>y.id-x.id);
+ $('svlist').innerHTML=ms.length?ms.map(m=>`<div class="row" data-id="${m.id}"><b>${esc(m.name)}</b><small class="num">${dfmt(m.date)} ・ ${tfmt(m.n*m.dt)} ・ LAeq ${f1(10*Math.log10(Math.max(m.eA,1e-20))+m.cal)} dB</small><span class="seg"><button class="btn" data-a="open">開く</button><button class="btn" data-a="ov" aria-pressed="${S.ov.some(o=>o.id===m.id)}">重ねる</button><button class="btn" data-a="del">削除</button></span></div>`).join(''):'<p class="hint">保存した計測はまだありません。</p>';
+}
+$('svbtn').onclick=async()=>{
+ if(S.live){msg('計測を停止してから保存してください。');return}
+ if(!S.fr.length){msg('保存する計測がありません。');return}
+ const id=Date.now(),name=$('svname').value.trim()||S.src||`計測 ${dfmt(id)}`;let eA=0;for(const f of S.fr)eA+=f.e[1];
+ const m={id,name,date:id,fs:S.fs,dt:S.dt,nb:S.proc.nb,n:S.fr.length,cal:S.cal,eA:eA/S.fr.length};
+ try{const d=await db(),tx=d.transaction(['meta','data'],'readwrite');tx.objectStore('meta').put(m);tx.objectStore('data').put(pack().buffer,id);await txd(tx);
+  try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(_){}
+  $('svname').value='';S.src=name;msg(`「${name}」を保存しました。`);list();draw()}
+ catch(_){msg('保存できませんでした（空き容量、またはプライベートブラウズの制限の可能性があります）。')}
+};
+$('svlist').addEventListener('click',async e=>{
+ const bt=e.target.closest('[data-a]');if(!bt)return;const id=Number(bt.closest('[data-id]').dataset.id),act=bt.dataset.a;
+ try{
+  if(act==='open'){if(S.busy)return;stopLive();const {m,fr}=await getRec(id);reset(m.fs);S.fr=fr;S.cal=m.cal;$('cal').value=S.cal.toFixed(1);S.src=m.name;S.view='all';setSeg('view','all');
+   msg(`「${m.name}」を開きました（校正オフセットは保存時の ${m.cal.toFixed(1)} dB）。`);draw()}
+  else if(act==='ov'){const k=S.ov.findIndex(o=>o.id===id);
+   if(k>=0)S.ov.splice(k,1);
+   else{if(S.ov.length>=3){msg('重ねられるのは3件までです。');return}const {m,fr}=await getRec(id);
+    S.ov.push({id,name:m.name,cal:m.cal,nb:m.nb,fr,color:OVC.find(c=>!S.ov.some(o=>o.color===c))});
+    if(!S.fr.length)msg('重ねる相手になる計測がまだありません。計測するか、別の保存を「開く」で表示してください。')}
+   list();draw()}
+  else if(act==='del'){if(bt.dataset.sure!=='1'){bt.dataset.sure='1';bt.textContent='本当に削除';setTimeout(()=>{bt.dataset.sure='';bt.textContent='削除'},3000);return}
+   const d=await db(),tx=d.transaction(['meta','data'],'readwrite');tx.objectStore('meta').delete(id);tx.objectStore('data').delete(id);await txd(tx);
+   S.ov=S.ov.filter(o=>o.id!==id);msg('削除しました。');list();draw()}
+ }catch(_){msg('保存データを読み込めませんでした。')}
+});
+list();
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 const ro=new ResizeObserver(draw);for(const id of ['cv1','cv2','cv3'])ro.observe($(id));
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',draw);
