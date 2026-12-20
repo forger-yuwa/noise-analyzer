@@ -74,6 +74,7 @@ header select{background:#142a63;border-color:#2a4285;color:#fff}
    <span class="btn file">録音ファイルを解析<input id="file" type="file" accept="audio/*,.wav,.m4a,.mp3,.aac,.flac"></span>
    <label>周波数重み<select id="W"><option>A</option><option>C</option><option>Z</option></select></label>
    <label>時間重み<select id="T"><option value="F">Fast</option><option value="S">Slow</option></select></label>
+   <label>マイク<select id="mic" style="max-width:200px"><option value="">自動</option></select></label>
   </div>
   <div class="ctl" id="quick" hidden style="margin-top:10px">
    <button class="btn file" id="q-sv">端末内に保存</button><button class="btn file" id="q-csv">CSVをダウンロード</button><button class="btn file" id="q-wav">音声（WAV）をダウンロード</button>
@@ -323,7 +324,7 @@ class Proc{
 }
 
 /* ---------- 状態 ---------- */
-const S={proc:null,fr:[],fs:0,dt:0.1,live:null,sel:null,view:'all',zoom:null,wf:'fft',W:'A',T:'F',BW:'Z',cal:0,devCal:0,src:'',busy:false,wb:[],wr:[],ov:[],pcm:null,gen:0,fx:'log',fcur:null,raw:2};
+const S={proc:null,fr:[],fs:0,dt:0.1,live:null,sel:null,view:'all',zoom:null,wf:'fft',W:'A',T:'F',BW:'Z',cal:0,devCal:0,src:'',busy:false,wb:[],wr:[],ov:[],pcm:null,gen:0,fx:'log',fcur:null,raw:2,micLabel:'',quiet:0};
 S.cal=S.devCal=112;
 try{const c=parseFloat(localStorage.getItem('nz-cal'));if(isFinite(c)&&localStorage.getItem('nz-cal-set')==='1')S.cal=S.devCal=c}catch(_){}
 $('cal').value=S.cal.toFixed(1);
@@ -342,7 +343,7 @@ function fillN(fs){const el=$('fN'),cur=el.value||'8192';el.innerHTML=[4096,8192
 function setW(){if(!S.proc)return;S.wb=S.proc.bands.map(b=>wdb(b.fm,S.BW));S.wr=S.proc.rowF.map(f=>wdb(f,S.BW))}
 function reset(fs){
  S.fs=fs;S.proc=new Proc(fs);S.dt=S.proc.hop/fs;S.fr=[];S.sel=null;S.zoom=null;S.pcm={buf:new Int16Array(fs*60),n:0,fs,full:false};S.gen++;fillN(fs);
- S.proc.onframe=f=>{S.fr.push(f);if(S.fr.length>=MAXF&&S.live)stopLive('1時間に達したので停止しました。');draw()};
+ S.proc.onframe=f=>{S.fr.push(f);if(S.live){S.quiet=f.e[0]<1e-8?S.quiet+1:0;if(S.quiet===10)msg('注意：マイクからの入力がほぼ無音（デジタル無音）です。周囲の音が届いていません。Bluetoothイヤホンなど別の機器のマイクになっているか、端末側で音が加工・遮断されています。「マイク」の選択を確認してください。')}if(S.fr.length>=MAXF&&S.live)stopLive('1時間に達したので停止しました。');draw()};
  setW();
  $('wfinfo').textContent=`FFT：N=${S.proc.N}（Δf=${S.proc.df.toFixed(2)} Hz）、Hann窓、100 msごと、${R}行の対数周波数軸。色は各行に入るビンの最大値で、ビン当たりレベル（dB/bin、エネルギー基準）。fs=${fs} Hz、1/3オクターブ ${S.proc.bands[0].nom} Hz〜${S.proc.bands[S.proc.nb-1].nom} Hz。`;
 }
@@ -537,7 +538,7 @@ function stats(){
  const n=S.fr.length,j=JI[S.W],key=S.T,W=S.W,T=S.T;
  $('bigl').textContent=(S.live?`L${W}${T}`:`L${W}eq`)+(S.cal===0?'　未校正：フルスケール基準のdB（負の値になります）':S.cal===112?' [dB]　目安の校正値・参考値':' [dB]');$('leql').textContent=`L${W}eq`;$('maxl').textContent=`L${W}${T}max`;
  $('s-leql').textContent=`L${W}eq`;$('s-maxl').textContent=`L${W}${T}max`;$('s-minl').textContent=`L${W}${T}min`;
- $('status').textContent=(S.live?'計測中（端末の音声処理：'+['オンのまま','オフ','不明'][S.raw]+'）':S.src?`解析：${S.src}`:'待機中')+` ・ 校正オフセット ${S.cal>=0?'+':''}${S.cal.toFixed(1)} dB`+(S.cal===0?'（未校正）':S.cal===112?'（目安値）':'');
+ $('status').textContent=(S.live?'計測中（端末の音声処理：'+['オンのまま','オフ','不明'][S.raw]+(S.micLabel?'、マイク：'+S.micLabel:'')+'）':S.src?`解析：${S.src}`:'待機中')+` ・ 校正オフセット ${S.cal>=0?'+':''}${S.cal.toFixed(1)} dB`+(S.cal===0?'（未校正）':S.cal===112?'（目安値）':'');
  $('quick').hidden=!n||!!S.live;
  const ids=['s-leq','s-max','s-min','s-l5','s-l10','s-l50','s-l90','s-l95'];
  if(!n){ids.forEach(i=>$(i).textContent='–');return}
@@ -590,12 +591,21 @@ const WK=`class Tap extends AudioWorkletProcessor{constructor(){super();this.b=n
 process(inp){const c=inp[0]&&inp[0][0];if(c){let i=0;while(i<c.length){const m=Math.min(c.length-i,2048-this.n);this.b.set(c.subarray(i,i+m),this.n);this.n+=m;i+=m;
 if(this.n===2048){this.port.postMessage(this.b,[this.b.buffer]);this.b=new Float32Array(2048);this.n=0}}}return true}}registerProcessor('tap',Tap)`;
 let wl=null;
+async function fillMics(cur){try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput'&&d.deviceId);let sel='';try{sel=localStorage.getItem('nz-mic')||''}catch(_){}
+ const el=$('mic');el.innerHTML='<option value="">自動</option>';ds.forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=d.label||`マイク ${i+1}`;el.append(o)});
+ el.value=ds.some(d=>d.deviceId===sel)?sel:''}catch(_){}}
+$('mic').onchange=async e=>{try{localStorage.setItem('nz-mic',e.target.value)}catch(_){}if(S.live){stopLive();await startLive()}};
 const rec=x=>pcmPush(x);
 async function startLive(){
  if(S.busy)return;
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg('このページではマイクが使えません。HTTPSで公開したページで開くか、「録音ファイルを解析」を使ってください。');return}
  // 端末の音声処理（エコー除去・雑音抑制・自動ゲイン）を必ず切る。exact指定でないと、定常音が数秒で絞られる端末がある。
- const base={channelCount:1,voiceIsolation:false},tries=[
+ let mic='';try{mic=localStorage.getItem('nz-mic')||''}catch(_){}
+ const mk=dev=>{const base={channelCount:1,voiceIsolation:false,...(dev?{deviceId:{exact:dev}}:{})};return [
+  {...base,echoCancellation:{exact:false},noiseSuppression:{exact:false},autoGainControl:{exact:false}},
+  {...base,echoCancellation:{exact:false},noiseSuppression:false,autoGainControl:false},
+  {...base,echoCancellation:false,noiseSuppression:false,autoGainControl:false}]};
+ const tries=[...(mic?mk(mic):[]),...mk('')],_unused=[
   {...base,echoCancellation:{exact:false},noiseSuppression:{exact:false},autoGainControl:{exact:false}},
   {...base,echoCancellation:{exact:false},noiseSuppression:false,autoGainControl:false},
   {...base,echoCancellation:false,noiseSuppression:false,autoGainControl:false}];
@@ -612,8 +622,9 @@ async function startLive(){
  S.live={ctx,stream,node,src};S.view='last';setSeg('view','last');
  const tr=stream.getAudioTracks()[0],st=tr.getSettings?tr.getSettings():{};
  const on=['echoCancellation','noiseSuppression','autoGainControl'].filter(k=>st[k]===true);
+ S.micLabel=tr.label||'';S.quiet=0;fillMics(st.deviceId||'');
  S.raw=on.length?0:(st.echoCancellation===false&&st.noiseSuppression===false&&st.autoGainControl===false?1:2);
- msg(on.length?`注意：端末側で ${on.join('・')} が有効のままです。定常音のレベルが時間とともに下がるなど、値が不正確になります。`:'');
+ msg(on.length?`注意：端末側で ${on.join('・')} が有効のままです。定常音のレベルが時間とともに下がるなど、値が不正確になります。`:/bluetooth|hands.?free|headset|buds|airpods|sco/i.test(S.micLabel)?`注意：マイクが「${S.micLabel}」になっています。イヤホン類のマイクは通話用の加工がかかるので、騒音測定には使えません。「マイク」で本体のマイクを選ぶか、イヤホンの接続を切ってください。`:'');
  try{wl=await navigator.wakeLock?.request('screen')}catch(_){}
  $('go').textContent='停止';$('go').classList.add('on');draw();
 }
